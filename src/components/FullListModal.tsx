@@ -10,6 +10,7 @@ interface FullListModalProps {
   type: 'artists' | 'songs';
   items: TopArtist[] | TopSong[];
   onPlaySong?: (song: any) => void;
+  onPlayChart?: (song: TopSong) => void;
   onSearch?: (query: string) => void;
 }
 
@@ -20,6 +21,7 @@ export const FullListModal = ({
   type, 
   items,
   onPlaySong,
+  onPlayChart,
   onSearch
 }: FullListModalProps) => {
   if (!isOpen) return null;
@@ -52,6 +54,7 @@ export const FullListModal = ({
                   song={song} 
                   index={index}
                   onPlay={onPlaySong || (() => {})}
+                  onPlayChart={onPlayChart}
                   onSearch={onSearch}
                 />
               ))

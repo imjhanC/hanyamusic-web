@@ -2,18 +2,22 @@ import { useRef, useState, useEffect } from "react";
 import { Play, Volume2 } from "lucide-react";
 import type { TopSong } from "../types";
 import type { Song } from "../types";
+import { MarqueeText } from "./MarqueeText";
 
 interface SongPreviewCardProps {
   song: TopSong;
   index: number;
   onPlay: (song: Song) => void;
+  onPlayChart?: (song: TopSong) => void;
   onSearch?: (query: string) => void;
+  className?: string;
+  rankBadge?: string;
 }
 
 // Global ref to track currently playing preview
 let currentPreviewAudio: HTMLAudioElement | null = null;
 
-export const SongPreviewCard = ({ song, index, onPlay, onSearch }: SongPreviewCardProps) => {
+export const SongPreviewCard = ({ song, index, onPlay, onPlayChart, onSearch, className = "", rankBadge }: SongPreviewCardProps) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimeoutRef = useRef<number | null>(null);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
@@ -97,8 +101,9 @@ export const SongPreviewCard = ({ song, index, onPlay, onSearch }: SongPreviewCa
       previewTimeoutRef.current = null;
     }
 
-    // Trigger search for the song instead of trying to play with placeholder videoId
-    if (onSearch) {
+    if (onPlayChart) {
+      onPlayChart(song);
+    } else if (onSearch) {
       onSearch(`${song.song_name} ${song.artist_name}`);
     } else if (onPlay) {
       // Fallback: try to play (will fail but at least attempt)
@@ -137,7 +142,7 @@ export const SongPreviewCard = ({ song, index, onPlay, onSearch }: SongPreviewCa
   return (
     <div 
       key={`song-${song.rank}-${index}`} 
-      className={`music-card slide-up ${isPreviewPlaying ? 'preview-playing' : ''}`}
+      className={`music-card slide-up ${isPreviewPlaying ? 'preview-playing' : ''} ${className}`.trim()}
       onClick={handleClick}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -159,18 +164,15 @@ export const SongPreviewCard = ({ song, index, onPlay, onSearch }: SongPreviewCa
             <Play size={40} fill="white" color="white" />
           )}
         </div>
+        {rankBadge && <span className="home-rank-badge">{rankBadge}</span>}
         {isPreviewPlaying && (
           <div className="preview-indicator">
             <div className="preview-wave"></div>
           </div>
         )}
       </div>
-      <h3 className="music-card-title" title={song.song_name}>
-        <span>{song.song_name}</span>
-      </h3>
-      <p className="music-card-artist" title={song.artist_name}>
-        <span>{song.artist_name}</span>
-      </p>
+      <MarqueeText as="h3" className="music-card-title" text={song.song_name} />
+      <MarqueeText className="music-card-artist" text={song.artist_name} />
     </div>
   );
 };

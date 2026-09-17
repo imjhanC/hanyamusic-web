@@ -1,5 +1,6 @@
 import { Play } from "lucide-react";
 import type { Song } from "../types";
+import { MarqueeText } from "./MarqueeText";
 
 interface MusicCardProps {
   song: Song;
@@ -28,12 +29,8 @@ export const MusicCard = ({ song, index, onPlay }: MusicCardProps) => {
           <Play size={40} fill="white" color="white" />
         </div>
       </div>
-      <h3 className="music-card-title" title={song.title}>
-        <span>{song.title}</span>
-      </h3>
-      <p className="music-card-artist" title={song.uploader}>
-        <span>{song.uploader}</span>
-      </p>
+      <MarqueeText as="h3" className="music-card-title" text={song.title} />
+      <MarqueeText className="music-card-artist" text={song.uploader} />
       <div className="song-info">
         <span>{song.duration}</span>
         <span>{song.view_count}</span>

@@ -63,6 +63,7 @@ export default function App() {
   const [resetHomeCounter, setResetHomeCounter] = useState(0);
   const [artistQueue, setArtistQueue] = useState<{ artistName: string, albumName: string, songs: any[], currentIndex: number } | null>(null);
   const isPlayingFromArtistRef = useRef(false);
+  const chartPlayIdRef = useRef(0);
 
   const searchDebounceTimer = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -433,7 +434,102 @@ export default function App() {
   const handleSetPlaylist = useCallback((songs: Song[], currentIndex: number) => {
     setPlaylist(songs);
     setCurrentSongIndex(currentIndex);
+    setArtistQueue(null);
+    isPlayingFromArtistRef.current = false;
   }, []);
+
+  const chartSongToQueueItem = (song: TopSong): Song => ({
+    videoId: `chart-${song.rank}-${song.song_name}`,
+    title: song.song_name,
+    uploader: song.artist_name,
+    thumbnail_url: song.thumbnail,
+    duration: "0:00",
+    view_count: "",
+    preview_url: song.preview_url
+  });
+
+  const handlePlayChartSong = useCallback(async (song: TopSong, sourceList: TopSong[] = []) => {
+    if (!apiBaseUrl) return;
+
+    const playId = ++chartPlayIdRef.current;
+    isPlayingFromArtistRef.current = false;
+    setArtistQueue(null);
+
+    const placeholder = chartSongToQueueItem(song);
+    setCurrentSong(placeholder);
+    setShowMusicPlayer(true);
+    setIsPlaying(false);
+    setIsLoadingStream(true);
+
+    if (sourceList.length > 0) {
+      const idx = sourceList.findIndex(
+        (item) => item.rank === song.rank && item.song_name === song.song_name && item.artist_name === song.artist_name
+      );
+      setPlaylist(sourceList.map(chartSongToQueueItem));
+      setCurrentSongIndex(idx >= 0 ? idx : 0);
+    }
+
+    const headers = {
+      Accept: "application/json",
+      "ngrok-skip-browser-warning": "true",
+      "User-Agent": "HanyaMusic/1.0"
+    };
+
+    const formatDuration = (duration: unknown) => {
+      if (typeof duration === "number") {
+        return `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, "0")}`;
+      }
+      if (typeof duration === "string" && duration) return duration;
+      return "0:00";
+    };
+
+    try {
+      let playerSong: Song | null = null;
+
+      const exactUrl = `${apiBaseUrl}/search/exact?song_title=${encodeURIComponent(song.song_name)}&artist=${encodeURIComponent(song.artist_name)}`;
+      const exactResponse = await fetch(exactUrl, { headers });
+      if (exactResponse.ok) {
+        const songData = await exactResponse.json();
+        if (songData && (songData.stream_url || songData.videoId)) {
+          playerSong = {
+            videoId: songData.videoId || songData.title || placeholder.videoId,
+            title: songData.title || song.song_name,
+            uploader: songData.uploader || song.artist_name,
+            thumbnail_url: songData.thumbnail_url || song.thumbnail,
+            duration: formatDuration(songData.duration),
+            view_count: songData.view_count || "",
+            stream_url: songData.stream_url,
+            format: songData.format,
+            quality: songData.quality
+          };
+        }
+      }
+
+      if (!playerSong) {
+        const searchUrl = `${apiBaseUrl}/search?q=${encodeURIComponent(`${song.song_name} ${song.artist_name}`)}`;
+        const searchResponse = await fetch(searchUrl, { headers });
+        if (searchResponse.ok) {
+          const data = await searchResponse.json();
+          if (Array.isArray(data) && data.length > 0) {
+            playerSong = data[0];
+          }
+        }
+      }
+
+      if (playId !== chartPlayIdRef.current) return;
+
+      if (!playerSong) {
+        throw new Error("No matching track found");
+      }
+
+      await handlePlaySong(playerSong);
+    } catch (error) {
+      if (playId !== chartPlayIdRef.current) return;
+      console.error("Failed to play chart song:", error);
+      setIsLoadingStream(false);
+      alert(`Couldn't play "${song.song_name}". Please try again.`);
+    }
+  }, [apiBaseUrl, handlePlaySong]);
 
   const handleSetArtistQueue = useCallback((artistName: string, albumName: string, songs: any[], currentIndex: number) => {
     setArtistQueue({ artistName, albumName, songs, currentIndex });
@@ -804,7 +900,7 @@ export default function App() {
       const el = document.querySelector(".music-player.show") as HTMLElement | null;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const next = Math.max(80, Math.round(rect.height || 0));
+      const next = Math.max(96, Math.round(window.innerHeight - rect.top));
       if (next !== musicPlayerHeight) setMusicPlayerHeight(next);
     };
 
@@ -1107,6 +1203,7 @@ export default function App() {
           isLoadingHomeData={isLoadingHomeData}
           onShowSignUp={handleShowSignUp}
           onSearch={handleSearchWithValue}
+          onPlayChartSong={handlePlayChartSong}
           apiBaseUrl={apiBaseUrl}
           onSetPlaylist={handleSetPlaylist}
           isPlayingAnySong={currentSong !== null}
