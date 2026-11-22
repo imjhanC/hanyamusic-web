@@ -1,0 +1,185 @@
+.music-video-overlay {
+  position: fixed;
+  right: 0;
+  z-index: 2500;
+  box-sizing: border-box;
+  background: #000000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  pointer-events: auto;
+}
+
+.music-video-shell {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  background: #121212;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.music-video-header {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.music-video-stats-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: #232323;
+  color: #fff7ed;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.music-video-stats-btn:hover,
+.music-video-stats-btn.is-open {
+  border-color: rgba(249, 115, 22, 0.7);
+  color: #fdba74;
+}
+
+.music-video-stats {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 12px;
+  z-index: 5;
+  min-width: 220px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: #1c1917;
+}
+
+.music-video-stats p {
+  margin: 0;
+  color: #a8a29e;
+  font-size: 13px;
+}
+
+.music-video-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  color: #a8a29e;
+  font-size: 13px;
+}
+
+.music-video-stat strong {
+  color: #fff7ed;
+  font-weight: 700;
+}
+
+.music-video-close-btn {
+  background: #232323;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.music-video-close-btn:hover {
+  background: #2f2f2f;
+  transform: translateY(-1px);
+}
+
+.music-video-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #121212;
+}
+
+.music-video-artwork {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.music-video-artwork img {
+  width: min(72vw, 460px);
+  max-height: 70%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.music-video-artwork p {
+  margin: 0;
+  color: #a8a29e;
+  font-weight: 600;
+}
+
+.music-video-element {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: #000;
+  object-fit: contain;
+}
+
+.music-video-loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(18, 18, 18, 0.8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  z-index: 10;
+  color: #d1d5db;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+}
+
+.music-video-element.hidden {
+  opacity: 0;
+  position: absolute;
+  pointer-events: none;
+}
+
+.music-video-loading,
+.music-video-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #d1d5db;
+  font-weight: 600;
+}
+

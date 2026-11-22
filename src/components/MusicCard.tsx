@@ -1,6 +1,7 @@
 import { Play } from "lucide-react";
 import type { Song } from "../types";
 import { MarqueeText } from "./MarqueeText";
+import { LikeButton } from "./Playlist/likedSongs";
 
 interface MusicCardProps {
   song: Song;
@@ -29,6 +30,15 @@ export const MusicCard = ({ song, index, onPlay }: MusicCardProps) => {
           <Play size={40} fill="white" color="white" />
         </div>
       </div>
+      <LikeButton
+        song={{
+          videoId: song.videoId,
+          title: song.title,
+          artist: song.uploader,
+          imageUrl: song.thumbnail_url,
+          duration: song.duration,
+        }}
+      />
       <MarqueeText as="h3" className="music-card-title" text={song.title} />
       <MarqueeText className="music-card-artist" text={song.uploader} />
       <div className="song-info">

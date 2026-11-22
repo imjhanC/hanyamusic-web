@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import { Search, User, Menu, X, Loader, LogOut, Key, ChevronDown } from "lucide-react";
+import { Search, Menu, X, Loader, ChevronDown } from "lucide-react";
+import { UserDropdownMenu } from "./dropdown/User Dropdown Menu/UserDropdownMenu";
 
 interface UserData {
   username: string;
@@ -17,8 +18,9 @@ interface TopBarProps {
   onSignIn: () => void;
   onSignUp: () => void;
   onLogout?: () => void;
-  onChangePassword?: () => void;
+  onSettings?: () => void;
   onSearchChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onSearchFocus?: () => void;
   onKeyPress: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onClearSearch: () => void;
   onToggleSidebar: () => void;
@@ -34,8 +36,9 @@ export const TopBar = ({
   onSignIn,
   onSignUp,
   onLogout,
-  onChangePassword,
+  onSettings,
   onSearchChange,
+  onSearchFocus,
   onKeyPress,
   onClearSearch,
   onToggleSidebar
@@ -58,6 +61,18 @@ export const TopBar = ({
 
   const displayName = userData?.display_name || userData?.username || "User";
   const initial = displayName.trim().charAt(0).toUpperCase() || "U";
+  const showHandle = Boolean(userData?.username && userData.username !== displayName);
+  const avatarStyle = userData?.avatar_url
+    ? { backgroundImage: `url("${userData.avatar_url.replace(/"/g, '\\"')}")` }
+    : undefined;
+
+  const renderAvatar = () => userData?.avatar_url ? (
+    <div className="user-avatar" style={avatarStyle} />
+  ) : (
+    <div className="user-icon" aria-hidden="true">
+      {initial}
+    </div>
+  );
 
   return (
     <header className={`top-bar ${isSidebarCollapsed ? "collapsed" : ""}`}>
@@ -84,7 +99,10 @@ export const TopBar = ({
             value={searchQuery}
             onChange={onSearchChange}
             onKeyPress={onKeyPress}
-            onFocus={() => setIsSearchFocused(true)}
+            onFocus={() => {
+              setIsSearchFocused(true);
+              onSearchFocus?.();
+            }}
             onBlur={() => setIsSearchFocused(false)}
             disabled={isSearching}
             aria-label="Search music"
@@ -123,53 +141,24 @@ export const TopBar = ({
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
             ref={dropdownRef}
           >
-            {userData?.avatar_url ? (
-              <div
-                className="user-avatar"
-                style={{ backgroundImage: `url(${userData.avatar_url})` }}
-              />
-            ) : (
-              <div className="user-icon" aria-hidden="true">
-                {initial ? initial : <User size={18} />}
-              </div>
-            )}
-            <span className="user-display-name">{displayName}</span>
+            {renderAvatar()}
+            <span className="user-name-block">
+              <span className="user-display-name">{displayName}</span>
+              {showHandle && (
+                <span className="user-handle">@{userData?.username}</span>
+              )}
+            </span>
             <ChevronDown size={16} className="user-chevron" />
 
             {isDropdownOpen && (
-              <div className="user-dropdown-menu" role="menu">
-                <div className="dropdown-user-meta">
-                  <p className="dropdown-user-name">{displayName}</p>
-                  {userData?.username && (
-                    <p className="dropdown-user-handle">@{userData.username}</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="dropdown-item"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsDropdownOpen(false);
-                    onChangePassword?.();
-                  }}
-                >
-                  <Key size={16} />
-                  Change Password
-                </button>
-                <div className="dropdown-divider"></div>
-                <button
-                  type="button"
-                  className="dropdown-item delete-text"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsDropdownOpen(false);
-                    onLogout?.();
-                  }}
-                >
-                  <LogOut size={16} />
-                  Log Out
-                </button>
-              </div>
+              <UserDropdownMenu
+                displayName={displayName}
+                username={userData?.username}
+                avatarUrl={userData?.avatar_url}
+                onSettings={onSettings}
+                onLogout={onLogout}
+                onClose={() => setIsDropdownOpen(false)}
+              />
             )}
           </div>
         )}

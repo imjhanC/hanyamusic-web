@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { ArrowLeft, Play, Disc, AlertCircle, ArrowUpDown } from "lucide-react";
 import type { ArtistSongsResponse, ArtistSong } from "../types";
 import type { Song } from "../types";
+import { LikeButton } from "./Playlist/likedSongs";
 
 // Global ref to track currently playing preview to ensure only one plays at a time
 let currentPreviewAudio: HTMLAudioElement | null = null;
@@ -19,9 +20,10 @@ interface ArtistSongRowProps {
     isDisabled: boolean;
     isPreviewDisabled: boolean;
     isCurrentlyPlaying: boolean;
+    artistName: string;
 }
 
-const ArtistSongRow = React.memo(({ song, index, formattedDate, onPlayFull, isDisabled, isPreviewDisabled, isCurrentlyPlaying }: ArtistSongRowProps) => {
+const ArtistSongRow = React.memo(({ song, index, formattedDate, onPlayFull, isDisabled, isPreviewDisabled, isCurrentlyPlaying, artistName }: ArtistSongRowProps) => {
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const previewTimeoutRef = useRef<number | null>(null);
     const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
@@ -171,6 +173,13 @@ const ArtistSongRow = React.memo(({ song, index, formattedDate, onPlayFull, isDi
             </div>
 
             <div className="song-row-right">
+                <LikeButton
+                    song={{
+                        title: song.song_name,
+                        artist: artistName,
+                        imageUrl: song.thumbnail,
+                    }}
+                />
                 <div className="playing-badge">
                     <div className="mini-visualizer" style={{ height: '10px' }}>
                         <div className="bar bar1"></div>
@@ -191,7 +200,8 @@ const ArtistSongRow = React.memo(({ song, index, formattedDate, onPlayFull, isDi
         prevProps.isDisabled === nextProps.isDisabled &&
         prevProps.isPreviewDisabled === nextProps.isPreviewDisabled &&
         prevProps.formattedDate === nextProps.formattedDate &&
-        prevProps.isCurrentlyPlaying === nextProps.isCurrentlyPlaying
+        prevProps.isCurrentlyPlaying === nextProps.isCurrentlyPlaying &&
+        prevProps.artistName === nextProps.artistName
     );
 });
 
@@ -502,6 +512,7 @@ export const ArtistDetailView = React.memo(({ artistName, onBack, onPlaySong, ap
                                             isDisabled={isRowDisabled}
                                             isPreviewDisabled={isPreviewDisabled}
                                             isCurrentlyPlaying={isCurrentlyPlayingSong(song.song_name, album.name, index)}
+                                            artistName={artistName}
                                         />
                                     ))}
                                 </div>

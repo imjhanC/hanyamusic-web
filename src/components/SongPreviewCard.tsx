@@ -3,6 +3,7 @@ import { Play, Volume2 } from "lucide-react";
 import type { TopSong } from "../types";
 import type { Song } from "../types";
 import { MarqueeText } from "./MarqueeText";
+import { LikeButton } from "./Playlist/likedSongs";
 
 interface SongPreviewCardProps {
   song: TopSong;
@@ -12,18 +13,40 @@ interface SongPreviewCardProps {
   onSearch?: (query: string) => void;
   className?: string;
   rankBadge?: string;
+  previewDisabled?: boolean;
 }
 
 // Global ref to track currently playing preview
 let currentPreviewAudio: HTMLAudioElement | null = null;
 
-export const SongPreviewCard = ({ song, index, onPlay, onPlayChart, onSearch, className = "", rankBadge }: SongPreviewCardProps) => {
+export const SongPreviewCard = ({ song, index, onPlay, onPlayChart, onSearch, className = "", rankBadge, previewDisabled = false }: SongPreviewCardProps) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimeoutRef = useRef<number | null>(null);
+  const previewDisabledRef = useRef(previewDisabled);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+  previewDisabledRef.current = previewDisabled;
+
+  const stopPreview = () => {
+    if (previewTimeoutRef.current) {
+      clearTimeout(previewTimeoutRef.current);
+      previewTimeoutRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      if (currentPreviewAudio === audioRef.current) {
+        currentPreviewAudio = null;
+      }
+    }
+    setIsPreviewPlaying(false);
+  };
+
+  useEffect(() => {
+    if (previewDisabled) stopPreview();
+  }, [previewDisabled]);
 
   const handleMouseEnter = () => {
-    if (!song.preview_url) return;
+    if (previewDisabledRef.current || !song.preview_url) return;
 
     // Clear any existing timeout
     if (previewTimeoutRef.current) {
@@ -33,6 +56,7 @@ export const SongPreviewCard = ({ song, index, onPlay, onPlayChart, onSearch, cl
 
     // Set 1 second delay before playing preview
     previewTimeoutRef.current = setTimeout(() => {
+      if (previewDisabledRef.current) return;
       // Stop any currently playing preview
       if (currentPreviewAudio && currentPreviewAudio !== audioRef.current) {
         currentPreviewAudio.pause();
@@ -171,6 +195,13 @@ export const SongPreviewCard = ({ song, index, onPlay, onPlayChart, onSearch, cl
           </div>
         )}
       </div>
+      <LikeButton
+        song={{
+          title: song.song_name,
+          artist: song.artist_name,
+          imageUrl: song.thumbnail,
+        }}
+      />
       <MarqueeText as="h3" className="music-card-title" text={song.song_name} />
       <MarqueeText className="music-card-artist" text={song.artist_name} />
     </div>

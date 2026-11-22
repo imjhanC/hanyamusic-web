@@ -21,6 +21,11 @@ export const MarqueeText = ({ text, className, as: Tag = "p" }: MarqueeTextProps
       const isOverflow = distance < -1;
       setOverflows(isOverflow);
       span.style.setProperty("--marquee-distance", isOverflow ? `${distance}px` : "0px");
+      if (!isOverflow) return;
+      // The keyframes spend 33% of the loop sliding one way. Size the loop
+      // from the overflow so every title moves at the same pixels per second.
+      const travelSeconds = Math.abs(distance) / 40;
+      span.style.setProperty("--marquee-duration", `${travelSeconds / 0.33}s`);
     };
 
     measure();

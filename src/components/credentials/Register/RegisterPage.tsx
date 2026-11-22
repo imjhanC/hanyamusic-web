@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import { X, Upload, User, Mail, Lock, Eye, EyeOff, Check } from "lucide-react";
+import { X, Upload, User, Mail, Lock, Eye, EyeOff, Check, Link2 } from "lucide-react";
+import "./styles/Register.css";
 
 interface RegisterPageProps {
     isOpen: boolean;
@@ -26,6 +27,64 @@ interface PasswordCriteria {
     hasSpecialChar: boolean;
 }
 
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/jpg"];
+
+const imageTypeFromUrl = (url: string, blobType: string): string | null => {
+    const normalized = blobType.split(";")[0].trim().toLowerCase();
+    if (normalized === "image/jpg" || normalized === "image/jpeg") return "image/jpeg";
+    if (normalized === "image/png" || normalized === "image/gif") return normalized;
+
+    const path = new URL(url).pathname.toLowerCase();
+    if (path.endsWith(".gif")) return "image/gif";
+    if (path.endsWith(".png")) return "image/png";
+    if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
+    return null;
+};
+
+const fileFromImageUrl = async (url: string): Promise<File> => {
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        throw new Error("That photo link doesn’t look valid.");
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("Use an http or https photo link.");
+    }
+
+    let response: Response;
+    try {
+        response = await fetch(parsed.toString());
+    } catch {
+        throw new Error("Couldn’t download that picture. Upload the JPEG, PNG, or GIF instead.");
+    }
+
+    if (!response.ok) {
+        throw new Error("Couldn’t download that picture. Try another link.");
+    }
+
+    const blob = await response.blob();
+    const type = imageTypeFromUrl(parsed.toString(), blob.type);
+    if (!type) {
+        throw new Error("Use a JPEG, PNG, or GIF link.");
+    }
+
+    if (blob.size > 5 * 1024 * 1024) {
+        throw new Error("Image size must be less than 5MB.");
+    }
+
+    const extension = type === "image/png" ? "png" : type === "image/gif" ? "gif" : "jpg";
+    return new File([blob], `avatar.${extension}`, { type });
+};
+
+const SIGN_IN_JOKES = [
+    { lead: "Already have an account?", link: "Sign in" },
+    { lead: "This form is getting nosy.", link: "Escape to sign in" },
+    { lead: "Plot twist: you already joined the band.", link: "Sign in instead" },
+    { lead: "Changed your mind halfway through the chorus?", link: "Back to sign in" },
+];
+
 export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLogin, apiBaseUrl }: RegisterPageProps) => {
     const [formData, setFormData] = useState({
         username: "",
@@ -35,6 +94,7 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
         displayName: ""
     });
     const [avatar, setAvatar] = useState<File | null>(null);
+    const [avatarUrl, setAvatarUrl] = useState("");
     const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -47,7 +107,16 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
         hasSpecialChar: false
     });
     const [showPasswordCriteria, setShowPasswordCriteria] = useState(false);
+    const [signInJoke, setSignInJoke] = useState(0);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const jokeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const jokeLocked = useRef(false);
+
+    useEffect(() => {
+        return () => {
+            if (jokeTimer.current) clearTimeout(jokeTimer.current);
+        };
+    }, []);
 
     // Reset form when modal opens
     useEffect(() => {
@@ -60,9 +129,11 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                 displayName: ""
             });
             setAvatar(null);
+            setAvatarUrl("");
             setAvatarPreview(null);
             setError(null);
             setShowPasswordCriteria(false);
+            setSignInJoke(0);
             setPasswordCriteria({
                 minLength: false,
                 hasUpperCase: false,
@@ -103,8 +174,8 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
         const file = e.target.files?.[0];
         if (file) {
             // Validate file type
-            if (!['image/jpeg', 'image/png', 'image/gif', 'image/jpg'].includes(file.type)) {
-                setError("Invalid image format. Please use JPEG, PNG, or GIF.");
+            if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+                setError("Use a JPEG, PNG, or GIF. Animated GIFs are welcome.");
                 return;
             }
 
@@ -115,6 +186,7 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
             }
 
             setAvatar(file);
+            setAvatarUrl("");
             const reader = new FileReader();
             reader.onloadend = () => {
                 setAvatarPreview(reader.result as string);
@@ -123,8 +195,31 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
         }
     };
 
+    const handleAvatarUrlChange = (value: string) => {
+        setAvatarUrl(value);
+        setAvatar(null);
+        setError(null);
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+
+        const trimmed = value.trim();
+        if (!trimmed) {
+            setAvatarPreview(null);
+            return;
+        }
+
+        try {
+            const parsed = new URL(trimmed);
+            setAvatarPreview(parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : null);
+        } catch {
+            setAvatarPreview(null);
+        }
+    };
+
     const handleRemoveAvatar = () => {
         setAvatar(null);
+        setAvatarUrl("");
         setAvatarPreview(null);
         if (fileInputRef.current) {
             fileInputRef.current.value = "";
@@ -198,11 +293,16 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                 formDataToSend.append("display_name", formData.displayName.trim());
             }
 
-            if (avatar) {
-                formDataToSend.append("avatar", avatar);
+            let avatarFile = avatar;
+            if (!avatarFile && avatarUrl.trim()) {
+                avatarFile = await fileFromImageUrl(avatarUrl.trim());
             }
 
-            const response = await fetch(`${apiBaseUrl}/register`, {
+            if (avatarFile) {
+                formDataToSend.append("avatar", avatarFile);
+            }
+
+            const response = await fetch(`${apiBaseUrl}/auth/register`, {
                 method: 'POST',
                 headers: {
                     'ngrok-skip-browser-warning': 'true',
@@ -217,16 +317,12 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
 
             const registerData: UserData = await response.json();
 
-            console.log('[RegisterPage] Registration response:', registerData);
-
             // Store token in localStorage
             localStorage.setItem('access_token', registerData.access_token);
 
-            // Fetch complete user details from /users/{user_id} endpoint
+            // Fetch complete user details from /auth/users/{user_id} endpoint
             try {
-                console.log('[RegisterPage] Fetching user details for ID:', registerData.id);
-
-                const userDetailsResponse = await fetch(`${apiBaseUrl}/users/${registerData.id}`, {
+                const userDetailsResponse = await fetch(`${apiBaseUrl}/auth/users/${registerData.id}`, {
                     method: 'GET',
                     headers: {
                         'Authorization': `Bearer ${registerData.access_token}`,
@@ -238,8 +334,6 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                 if (userDetailsResponse.ok) {
                     const completeUserData = await userDetailsResponse.json();
 
-                    console.log('[RegisterPage] Complete user data from API:', completeUserData);
-
                     // Store complete user data
                     const userDataToStore = {
                         id: completeUserData.id,
@@ -249,7 +343,6 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                         avatar_url: completeUserData.avatar_url
                     };
 
-                    console.log('[RegisterPage] Storing user data:', userDataToStore);
                     localStorage.setItem('user_data', JSON.stringify(userDataToStore));
 
                     // Call success callback with complete data
@@ -298,6 +391,7 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                 displayName: ""
             });
             setAvatar(null);
+            setAvatarUrl("");
             setAvatarPreview(null);
 
         } catch (err: any) {
@@ -323,7 +417,7 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                             <span className="brand-color">Hanya</span>Music
                         </h1>
                         <p className="register-brand-tagline">
-                            Your journey to unlimited music starts here
+                            A quiet corner for the songs you keep coming back to.
                         </p>
 
                         <div className="register-features">
@@ -357,8 +451,9 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                 {/* Right Side - Registration Form */}
                 <div className="register-right-panel">
                     <div className="register-form-wrapper">
-                        <h2 className="register-form-title">Create Your Account</h2>
-                        <p className="register-form-subtitle">Join the community today</p>
+                        <p className="register-kicker">New listener</p>
+                        <h2 className="register-form-title">Create your account</h2>
+                        <p className="register-form-subtitle">Same orange house. Fresh set of keys.</p>
 
                         {error && (
                             <div className="register-error-message">
@@ -369,38 +464,60 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                         <form onSubmit={handleSubmit} className="register-form-modern">
                             {/* Avatar Upload */}
                             <div className="register-avatar-section">
-                                <div className="register-avatar-preview">
-                                    {avatarPreview ? (
-                                        <div className="register-avatar-image" style={{ backgroundImage: `url(${avatarPreview})` }}>
-                                            <button
-                                                type="button"
-                                                className="register-avatar-remove"
-                                                onClick={handleRemoveAvatar}
-                                            >
-                                                <X size={16} />
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="register-avatar-placeholder">
-                                            <User size={40} />
-                                        </div>
-                                    )}
+                                <div className="register-avatar-top">
+                                    <div className="register-avatar-preview">
+                                        {avatarPreview ? (
+                                            <div className="register-avatar-image" style={{ backgroundImage: `url("${avatarPreview.replace(/"/g, '\\"')}")` }}>
+                                                <button
+                                                    type="button"
+                                                    className="register-avatar-remove"
+                                                    onClick={handleRemoveAvatar}
+                                                    aria-label="Remove photo"
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="register-avatar-placeholder">
+                                                <User size={28} />
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="register-avatar-copy">
+                                        <p className="register-avatar-title">Your picture</p>
+                                        <p className="register-avatar-hint">Optional. JPEG, PNG, or a moving GIF.</p>
+                                    </div>
                                 </div>
-                                <button
-                                    type="button"
-                                    className="register-avatar-upload-btn"
-                                    onClick={() => fileInputRef.current?.click()}
-                                >
-                                    <Upload size={16} />
-                                    Upload Photo - Only JPEG , PNG , JPG , GIF allowed
-                                </button>
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    accept="image/jpeg,image/png,image/gif,image/jpg"
-                                    onChange={handleAvatarChange}
-                                    style={{ display: 'none' }}
-                                />
+                                <div className="register-avatar-actions">
+                                    <button
+                                        type="button"
+                                        className="register-avatar-upload-btn"
+                                        onClick={() => fileInputRef.current?.click()}
+                                    >
+                                        <Upload size={15} />
+                                        Upload
+                                    </button>
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/gif,image/jpg"
+                                        onChange={handleAvatarChange}
+                                        style={{ display: 'none' }}
+                                    />
+                                    <span className="register-avatar-or">or</span>
+                                    <label className="register-avatar-url-wrap">
+                                        <Link2 size={15} />
+                                        <input
+                                            id="avatarUrl"
+                                            type="url"
+                                            className="register-avatar-url"
+                                            placeholder="Paste a photo link"
+                                            value={avatarUrl}
+                                            onChange={(e) => handleAvatarUrlChange(e.target.value)}
+                                            disabled={isLoading}
+                                        />
+                                    </label>
+                                </div>
                             </div>
 
                             {/* Form Fields */}
@@ -558,8 +675,32 @@ export const RegisterPage = ({ isOpen, onClose, onRegisterSuccess, onSwitchToLog
                         </form>
 
                         <p className="register-form-footer">
-                            Already have an account? <a href="#" onClick={(e) => { e.preventDefault(); onSwitchToLogin?.(); }}>Sign in</a>
+                            {SIGN_IN_JOKES[signInJoke].lead}{" "}
+                            <a
+                                href="#"
+                                onMouseEnter={() => {
+                                    if (jokeLocked.current || jokeTimer.current) return;
+                                    jokeTimer.current = setTimeout(() => {
+                                        jokeTimer.current = null;
+                                        jokeLocked.current = true;
+                                        setSignInJoke((index) => (index + 1) % SIGN_IN_JOKES.length);
+                                        setTimeout(() => {
+                                            jokeLocked.current = false;
+                                        }, 1600);
+                                    }, 1100);
+                                }}
+                                onMouseLeave={() => {
+                                    if (jokeTimer.current) {
+                                        clearTimeout(jokeTimer.current);
+                                        jokeTimer.current = null;
+                                    }
+                                }}
+                                onClick={(e) => { e.preventDefault(); onSwitchToLogin?.(); }}
+                            >
+                                {SIGN_IN_JOKES[signInJoke].link}
+                            </a>
                         </p>
+                        <p className="register-form-hint">Rest on the link a moment if you want a worse joke.</p>
                     </div>
                 </div>
             </div>

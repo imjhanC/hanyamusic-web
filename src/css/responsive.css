@@ -79,43 +79,6 @@
     width: auto;
   }
   
-  /* Music Player adjustments for screens below 1430px */
-  .music-player {
-    left: 96px !important;
-    right: 16px;
-    bottom: 16px;
-    height: auto;
-    min-height: 0;
-    padding: 10px 14px 6px;
-    z-index: 200;
-    overflow: visible;
-  }
-  
-  .music-player.collapsed {
-    left: 96px !important;
-  }
-  
-  .player-song-info,
-  .player-controls,
-  .middle-controls,
-  .volume-control,
-  .progress-container.compact {
-    order: unset;
-    width: auto;
-    min-width: 0;
-    flex-basis: unset;
-    margin: 0;
-    align-self: center;
-  }
-  
-  .player-song-info {
-    min-width: 0;
-  }
-  
-  .volume-slider {
-    width: 72px;
-  }
-  
   /* Adjust mini player position */
   .mini-player-trigger {
     bottom: 20px;
@@ -204,16 +167,12 @@
     left: 0 !important;
     padding: 0 12px;
     height: 60px;
-    z-index: 250;
+    z-index: 3050;
     transition: transform 0.3s ease, width 0.3s ease;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 10px;
   }
 
-  .music-video-overlay {
-    height: calc(100vh - 60px);
-  }
-  
   .top-bar.collapsed {
     left: 0 !important;
   }
@@ -271,33 +230,6 @@
     gap: 16px;
   }
   
-  /* Music Player adjustments for 770px */
-  .music-player {
-    left: 12px !important;
-    right: 12px;
-    bottom: 12px;
-    height: auto;
-    min-height: 0;
-    max-height: none;
-    padding: 10px 12px 6px;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "info extras"
-      "controls controls"
-      "progress progress";
-    z-index: 200;
-    overflow: visible;
-  }
-  
-  .music-player.show {
-    transform: translateY(0);
-  }
-  
-  .music-player.collapsed,
-  .music-player.mobile {
-    left: 12px !important;
-  }
-  
   /* Move mini player when sidebar is open */
   .sidebar.mobile.open ~ .mini-player-trigger {
     transform: translateX(240px);
@@ -334,9 +266,15 @@
     font-size: 14px;
   }
 
-  .user-display-name,
+  .user-name-block,
   .user-chevron {
     display: none;
+  }
+
+  .user-avatar,
+  .user-icon {
+    width: 42px;
+    height: 42px;
   }
 
   .auth-signin-btn {
@@ -345,27 +283,6 @@
 
   .auth-signup-btn {
     padding: 8px 12px;
-  }
-  
-  .music-player .player-controls {
-    gap: 6px;
-    width: 100%;
-  }
-  
-  .control-btn {
-    width: 36px;
-    height: 36px;
-  }
-  
-  .play-btn {
-    width: 44px;
-    height: 44px;
-  }
-  
-  .middle-control-btn {
-    width: 32px;
-    height: 32px;
-    padding: 6px;
   }
   
   /* Lyrics panel adjustments */
@@ -463,83 +380,6 @@
   
   .music-card-artist {
     font-size: 12px;
-  }
-  
-  .music-player {
-    left: 8px !important;
-    right: 8px;
-    bottom: 8px;
-    height: auto;
-    min-height: 0;
-    max-height: none;
-    padding: 10px 10px 6px;
-    overflow: visible;
-  }
-  
-  .music-player.collapsed,
-  .music-player.mobile {
-    left: 8px !important;
-  }
-  
-  .player-song-info {
-    width: 100%;
-    gap: 10px;
-    flex-shrink: 0;
-  }
-  
-  .player-thumbnail {
-    width: 40px;
-    height: 40px;
-  }
-  
-  .player-song-title {
-    font-size: 13px;
-  }
-  
-  .player-song-artist {
-    font-size: 11px;
-  }
-  
-  .player-controls {
-    width: 100%;
-    gap: 4px;
-  }
-  
-  .control-btn {
-    width: 32px;
-    height: 32px;
-  }
-  
-  .play-btn {
-    width: 40px;
-    height: 40px;
-  }
-  
-  .progress-container.compact {
-    width: 100%;
-    flex-shrink: 0;
-    margin: 0;
-  }
-  
-  .progress-container.compact .progress-time {
-    font-size: 9px;
-  }
-  
-  .middle-controls {
-    width: auto;
-    gap: 10px;
-    flex-shrink: 0;
-    margin: 0;
-  }
-  
-  .middle-control-btn {
-    width: 28px;
-    height: 28px;
-    padding: 4px;
-  }
-  
-  .volume-control {
-    display: none;
   }
   
   .mini-player-trigger {

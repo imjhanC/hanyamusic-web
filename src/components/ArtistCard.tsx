@@ -8,11 +8,6 @@ interface ArtistCardProps {
 }
 
 export const ArtistCard = ({ artist, index, showRank = true }: ArtistCardProps) => {
-  const handleClick = () => {
-    // Placeholder for future artist page navigation
-    console.log('Artist clicked:', artist.artist_name);
-  };
-
   const hasThumbnail = Boolean(artist.thumbnail);
   const initial = artist.artist_name.trim().charAt(0).toUpperCase() || "?";
 
@@ -20,7 +15,6 @@ export const ArtistCard = ({ artist, index, showRank = true }: ArtistCardProps) 
     <div
       key={`artist-${artist.rank}-${index}`}
       className="artist-card slide-up"
-      onClick={handleClick}
       style={{ cursor: 'pointer' }}
     >
       <div
@@ -40,6 +34,7 @@ export const ArtistCard = ({ artist, index, showRank = true }: ArtistCardProps) 
         )}
       </div>
       <MarqueeText as="h3" className="artist-card-name" text={artist.artist_name} />
+      <span className="artist-card-hint">See songs</span>
     </div>
   );
 };

@@ -1,12 +1,14 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X, SkipBack, SkipForward, Play, Pause, Volume2, Loader,
   Shuffle, Repeat, Repeat1, Mic, Menu, Video
 } from "lucide-react";
-import type { Song } from "../types";
+import type { Song } from "../../../types";
+import { LikeButton } from "../../Playlist/likedSongs";
+import "./styles/MusicPlayer.css";
 
 interface MusicPlayerProps {
-  audioRef: React.RefObject<HTMLAudioElement | null>;
+  audioRef: React.RefObject<HTMLMediaElement | null>;
   song: Song | null;
   isPlaying: boolean;
   isLoadingStream: boolean;
@@ -28,65 +30,21 @@ interface MusicPlayerProps {
   onToggleRepeat: () => void;
   onToggleMusicVideo: () => void;
   onToggleMenu?: () => void;
+  menuActive?: boolean;
   onToggleMic?: () => void;
 }
 
-const WAVE_VIEWBOX_W = 800;
-const WAVE_VIEWBOX_H = 36;
-const WAVE_PERIOD = 48;
-const WAVE_PATH = (() => {
-  const y = 18;
-  const amp = 8;
-  const period = WAVE_PERIOD;
-  const width = WAVE_VIEWBOX_W + period * 3;
-  let d = `M 0 ${y}`;
-  for (let x = 1; x <= width; x += 1) {
-    d += ` L ${x} ${y - amp * Math.sin((x / period) * Math.PI * 2)}`;
-  }
-  return d;
-})();
-
-const WaveProgress = ({
-  clipId,
+const LineProgress = ({
   fillRef,
-  svgRef,
-  isPlaying,
   onClick,
 }: {
-  clipId: string;
-  fillRef?: React.RefObject<SVGRectElement | null>;
-  svgRef?: React.RefObject<SVGSVGElement | null>;
-  isPlaying: boolean;
+  fillRef?: React.RefObject<HTMLDivElement | null>;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
 }) => (
   <div className="progress-bar" onClick={onClick}>
-    <svg
-      ref={svgRef}
-      className={`progress-wave-svg ${isPlaying ? "is-playing" : ""}`}
-      viewBox={`0 0 ${WAVE_VIEWBOX_W} ${WAVE_VIEWBOX_H}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <clipPath id={clipId}>
-          <rect
-            ref={fillRef}
-            x="0"
-            y="0"
-            width="0"
-            height={WAVE_VIEWBOX_H}
-          />
-        </clipPath>
-      </defs>
-      <g className="progress-wave-group">
-        <path className="progress-wave-track" d={WAVE_PATH} />
-      </g>
-      <g clipPath={`url(#${clipId})`}>
-        <g className="progress-wave-group">
-          <path className="progress-wave-played" d={WAVE_PATH} />
-        </g>
-      </g>
-    </svg>
+    <div className="progress-line">
+      <div className="progress-line-fill" ref={fillRef} />
+    </div>
   </div>
 );
 
@@ -113,16 +71,13 @@ export const MusicPlayer = ({
   onToggleRepeat,
   onToggleMusicVideo,
   onToggleMenu,
+  menuActive = false,
   onToggleMic
 }: MusicPlayerProps) => {
   const [displayTime, setDisplayTime] = useState(0);
-  const progressFillRef = useRef<SVGRectElement>(null);
-  const waveSvgRef = useRef<SVGSVGElement>(null);
+  const progressFillRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
   const lastSecondRef = useRef(0);
-  const wavePhaseRef = useRef(0);
-  const lastWaveTsRef = useRef(0);
-  const clipId = `wave-clip-${useId().replace(/:/g, "")}`;
 
   const formatTime = (seconds: number) => {
     if (isNaN(seconds)) return '0:00';
@@ -142,23 +97,8 @@ export const MusicPlayer = ({
         const progress = Math.min(currentTime / durationVal, 1);
 
         if (progressFillRef.current) {
-          progressFillRef.current.setAttribute("width", String(progress * WAVE_VIEWBOX_W));
+          progressFillRef.current.style.width = `${progress * 100}%`;
         }
-
-        if (isPlaying) {
-          const now = performance.now();
-          if (lastWaveTsRef.current) {
-            const dt = now - lastWaveTsRef.current;
-            wavePhaseRef.current = (wavePhaseRef.current + (dt / 900) * WAVE_PERIOD) % WAVE_PERIOD;
-          }
-          lastWaveTsRef.current = now;
-        } else {
-          lastWaveTsRef.current = 0;
-        }
-        const phase = wavePhaseRef.current;
-        waveSvgRef.current?.querySelectorAll(".progress-wave-group").forEach((group) => {
-          group.setAttribute("transform", `translate(${-phase} 0)`);
-        });
 
         const currentSecond = Math.floor(currentTime);
         if (currentSecond !== lastSecondRef.current) {
@@ -187,12 +127,60 @@ export const MusicPlayer = ({
   if (!showPlayer) return null;
 
   return (
-    <div className={`music-player ${isSidebarCollapsed ? "collapsed" : ""} ${showPlayer ? "show" : ""} ${isMobileView ? "mobile" : ""}`}>
+    <div className={`music-player ${isSidebarCollapsed ? "collapsed" : ""} ${showPlayer ? "show" : ""} ${isMobileView ? "mobile" : ""} ${isLoadingStream ? "is-loading" : ""}`}>
       {isLoadingStream ? (
-        <div className="loading-stream">
-          <Loader size={22} className="spinner" />
-          <span className="loading-text">Loading stream...</span>
-        </div>
+        <>
+          <div className="player-song-info">
+            <div
+              className="player-thumbnail is-loading"
+              style={song?.thumbnail_url ? { backgroundImage: `url(${song.thumbnail_url})` } : undefined}
+            />
+            <div className="player-song-details">
+              <div className="player-title-row">
+                <div className="player-song-title" title={song?.title}>
+                  {song?.title || "Loading stream"}
+                </div>
+              </div>
+              <div className="player-song-artist loading-stream-label">
+                <span className="loading-bars" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                Loading stream
+              </div>
+            </div>
+          </div>
+
+          <div className="player-controls">
+            <button className="control-btn" disabled><Shuffle size={16} /></button>
+            <button className="control-btn" disabled><SkipBack size={16} /></button>
+            <button className="control-btn play-btn is-loading" disabled aria-label="Loading stream">
+              <Loader size={18} className="spinner" />
+            </button>
+            <button className="control-btn" disabled><SkipForward size={16} /></button>
+            <button className="control-btn" disabled><Repeat size={16} /></button>
+          </div>
+
+          <div className="player-extras">
+            <div className="middle-controls">
+              <button className="middle-control-btn" disabled><Video size={16} /></button>
+            </div>
+            <button className="close-player-btn" onClick={onClose} title="Hide player">
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="progress-container compact">
+            <span className="progress-time-current">0:00</span>
+            <div className="progress-bar" aria-hidden="true">
+              <div className="progress-line is-loading">
+                <span className="progress-line-sweep" />
+              </div>
+            </div>
+            <span className="progress-time-total">{song ? formatTime(duration) : "0:00"}</span>
+          </div>
+        </>
       ) : song ? (
         <>
           <div className="player-song-info">
@@ -201,8 +189,20 @@ export const MusicPlayer = ({
               style={{ backgroundImage: `url(${song.thumbnail_url})` }}
             />
             <div className="player-song-details">
-              <div className="player-song-title" title={song.title}>
-                {song.title}
+              <div className="player-title-row">
+                <div className="player-song-title" title={song.title}>
+                  {song.title}
+                </div>
+                <LikeButton
+                  className="player-like"
+                  song={{
+                    videoId: song.videoId,
+                    title: song.title,
+                    artist: song.uploader,
+                    imageUrl: song.thumbnail_url,
+                    duration: song.duration,
+                  }}
+                />
               </div>
               <div className="player-song-artist" title={song.uploader}>
                 {song.uploader}
@@ -243,7 +243,11 @@ export const MusicPlayer = ({
           <div className="player-extras">
             <div className="middle-controls">
               {onToggleMenu && (
-                <button className="middle-control-btn" onClick={onToggleMenu} title="Menu">
+                <button
+                  className={`middle-control-btn ${menuActive ? "active" : ""}`}
+                  onClick={onToggleMenu}
+                  title="Lyrics"
+                >
                   <Menu size={16} />
                 </button>
               )}
@@ -280,13 +284,7 @@ export const MusicPlayer = ({
 
           <div className="progress-container compact">
             <span className="progress-time-current">{formatTime(displayTime)}</span>
-            <WaveProgress
-              clipId={clipId}
-              fillRef={progressFillRef}
-              svgRef={waveSvgRef}
-              isPlaying={isPlaying}
-              onClick={onProgressClick}
-            />
+            <LineProgress fillRef={progressFillRef} onClick={onProgressClick} />
             <span className="progress-time-total">{formatTime(duration)}</span>
           </div>
         </>
@@ -331,7 +329,7 @@ export const MusicPlayer = ({
 
           <div className="progress-container compact">
             <span className="progress-time-current">0:00</span>
-            <WaveProgress clipId={`${clipId}-empty`} isPlaying={false} />
+            <LineProgress />
             <span className="progress-time-total">0:00</span>
           </div>
         </>

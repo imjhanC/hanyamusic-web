@@ -1,13 +1,17 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { ContentRenderer } from "./components/ContentRenderer";
-import { MusicPlayer } from "./components/MusicPlayer";
+import { MusicPlayer } from "./components/utils/MusicPlayer/MusicPlayer";
 import { MiniPlayerTrigger } from "./components/MiniPlayerTrigger";
-import { MusicVideoPlayer } from "./components/utils/MusicVideoPlayer";
+import { MusicVideoPlayer } from "./components/utils/MusicVideoPlayer/MusicVideoPlayer";
+import { lookupMusicVideo } from "./components/utils/MusicVideoPlayer/lookupMusicVideo";
+import { LyricsPage } from "./components/Lyrics Page/lyricsPage";
 import { SignUpModal } from "./components/SignUpModal";
-import { RegisterPage } from "./components/credentials/RegisterPage";
-import { LoginModal } from "./components/credentials/LoginModal";
+import { RegisterPage } from "./components/credentials/Register/RegisterPage";
+import { LoginModal } from "./components/credentials/Login/LoginModal";
+import { SESSION_EXPIRED_EVENT } from "./components/credentials/session";
+import { LikedSongsProvider } from "./components/Playlist/likedSongs";
 import type { Song, TopArtist, TopSong, VideoStreamResponse } from "./types";
 import "./css/main.css";
 import "./css/responsive.css";
@@ -36,6 +40,7 @@ export default function App() {
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<'off' | 'one' | 'all'>('off');
   const [isMusicVideoActive, setIsMusicVideoActive] = useState(false);
+  const [showLyrics, setShowLyrics] = useState(false);
   const [mvStream, setMvStream] = useState<VideoStreamResponse | null>(null);
   const [isLoadingMv, setIsLoadingMv] = useState(false);
   const [isMvVideoReady, setIsMvVideoReady] = useState(false);
@@ -50,6 +55,7 @@ export default function App() {
   const [showSignUpModal, setShowSignUpModal] = useState(false);
   const [showRegisterPage, setShowRegisterPage] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userData, setUserData] = useState<{
     id: number;
@@ -74,6 +80,11 @@ export default function App() {
   const currentSearchValueRef = useRef("");
   const homeDataLoadedRef = useRef(false);
   const isMusicVideoActiveRef = useRef(false);
+  const isMobileViewRef = useRef(false);
+  const mvUsesVideoRef = useRef(false);
+  const mvRequestRef = useRef(0);
+  const playbackRef = useRef<HTMLMediaElement | null>(null);
+  const closeMusicVideoRef = useRef<() => void>(() => {});
 
   // Fetch the actual API base URL from Firebase
   useEffect(() => {
@@ -102,7 +113,21 @@ export default function App() {
     isMusicVideoActiveRef.current = isMusicVideoActive;
   }, [isMusicVideoActive]);
 
-  const activeAudioRef = isMusicVideoActive ? mvAudioRef : audioRef;
+  useEffect(() => {
+    isMobileViewRef.current = isMobileView;
+  }, [isMobileView]);
+
+  const mvHasVideo = isMusicVideoActive && mvStream?.music_video === true;
+  const usesProxyStream = Boolean(mvHasVideo && isMobileView && mvStream?.stream_url);
+  const usesSplitStreams = Boolean(mvHasVideo && !usesProxyStream);
+
+  useLayoutEffect(() => {
+    playbackRef.current = usesProxyStream
+      ? mvVideoRef.current
+      : usesSplitStreams
+        ? mvAudioRef.current
+        : audioRef.current;
+  }, [usesProxyStream, usesSplitStreams, mvStream, isMusicVideoActive, currentSong?.videoId, currentSong?.stream_url]);
 
   // Handle responsive behavior at 770px
   useEffect(() => {
@@ -145,13 +170,24 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const onSessionExpired = () => {
+      setIsLoggedIn(false);
+      setUserData(null);
+      setLoginNotice("Your login expired. Sign in again.");
+      setShowLoginModal(true);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, []);
+
   // Control audio playback based on isPlaying state
   useEffect(() => {
-    const activeAudio = activeAudioRef.current;
-    if (!activeAudio || !currentSong) return;
+    const media = playbackRef.current;
+    if (!media || !currentSong) return;
 
     if (isPlaying) {
-      const playPromise = activeAudio.play();
+      const playPromise = media.play();
       if (playPromise !== undefined) {
         playPromise.catch(error => {
           console.error("Audio play failed:", error);
@@ -159,15 +195,16 @@ export default function App() {
         });
       }
     } else {
-      activeAudio.pause();
+      media.pause();
     }
-  }, [isPlaying, currentSong, isMusicVideoActive]);
+  }, [isPlaying, currentSong, isMusicVideoActive, usesProxyStream, usesSplitStreams, mvStream]);
 
   // Control volume
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = volume;
     if (mvAudioRef.current) mvAudioRef.current.volume = volume;
-  }, [volume]);
+    if (mvVideoRef.current) mvVideoRef.current.volume = volume;
+  }, [volume, usesProxyStream, mvStream]);
 
   // Update document title based on current song
   useEffect(() => {
@@ -196,6 +233,9 @@ export default function App() {
   }, [isMobileView]);
 
   const handleTabChange = useCallback((tab: string) => {
+    setShowLyrics(false);
+    if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
+
     if (tab === "Home") {
       setSearchResults([]);
       setSearchQuery("");
@@ -209,6 +249,9 @@ export default function App() {
   }, [activeTab]);
 
   const handleSearchWithValue = useCallback(async (searchValue: string) => {
+    setShowLyrics(false);
+    if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
+
     if (!apiBaseUrl || !searchValue || searchValue.length < 2) {
       setSearchResults([]);
       setActiveTab("Home");
@@ -260,8 +303,15 @@ export default function App() {
     }
   }, [apiBaseUrl]);
 
+  const handleSearchFocus = () => {
+    setShowLyrics(false);
+    if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
+  };
+
   const handleSearchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
+    setShowLyrics(false);
+    if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
     setSearchQuery(value);
     currentSearchValueRef.current = value;
 
@@ -384,33 +434,39 @@ export default function App() {
       setShowMusicPlayer(true);
 
       if (shouldPlayWithMusicVideo) {
+        const requestId = ++mvRequestRef.current;
         try {
-          const mvUrl = `${apiBaseUrl}/search/exactwithMV?song_title=${encodeURIComponent(resolvedSong.title)}&artist=${encodeURIComponent(resolvedSong.uploader)}`;
-          const mvResponse = await fetch(mvUrl, {
-            method: "GET",
-            headers: {
-              'Accept': 'application/json',
-              'ngrok-skip-browser-warning': 'true',
-              'User-Agent': 'HanyaMusic/1.0'
-            }
-          });
+          const mvData = await lookupMusicVideo(
+            apiBaseUrl,
+            resolvedSong.title,
+            resolvedSong.uploader,
+            isMobileViewRef.current,
+          );
+          if (requestId !== mvRequestRef.current) return;
 
-          if (!mvResponse.ok) {
-            const errorText = await mvResponse.text();
-            throw new Error(`MV search failed: ${mvResponse.status} ${errorText}`);
-          }
-
-          const mvData: VideoStreamResponse = await mvResponse.json();
-          setMvStream(mvData);
-          if (mvVideoRef.current) {
-            mvVideoRef.current.load();
+          if (!mvData.music_video) {
+            mvUsesVideoRef.current = false;
+            setMvStream(mvData);
+            setIsLoadingMv(false);
+            setIsPlaying(true);
+            if (audioRef.current) audioRef.current.currentTime = 0;
+          } else {
+            mvUsesVideoRef.current = true;
+            resumeTimeRef.current = 0;
+            resumeWasPlayingRef.current = true;
+            audioRef.current?.pause();
+            setMvStream(mvData);
           }
         } catch (mvError: unknown) {
+          if (requestId !== mvRequestRef.current) return;
           console.error("MV error:", mvError);
           const msg = mvError instanceof Error ? mvError.message : "Failed to load music video.";
           setMvError(msg);
+          mvUsesVideoRef.current = false;
+          isMusicVideoActiveRef.current = false;
           setIsMusicVideoActive(false);
           setIsLoadingMv(false);
+          setIsPlaying(true);
         }
       }
     } catch (error: unknown) {
@@ -647,13 +703,14 @@ export default function App() {
     if (!audio) return;
 
     const handleEnded = () => {
-      if (isMusicVideoActiveRef.current) return;
+      if (mvUsesVideoRef.current) return;
+      const keepMusicVideo = isMusicVideoActiveRef.current;
       console.log('Song ended, checking what to play next...');
 
       if (isPlayingFromArtistRef.current && artistQueue) {
-        playNextInArtistQueue();
+        playNextInArtistQueue(keepMusicVideo);
       } else if (playlist.length > 0) {
-        playNextSong();
+        playNextSong(keepMusicVideo);
       }
     };
 
@@ -665,6 +722,9 @@ export default function App() {
   }, [playNextSong, playNextInArtistQueue, artistQueue, playlist]);
 
   const handleClosePlayer = useCallback(() => {
+    mvUsesVideoRef.current = false;
+    mvRequestRef.current += 1;
+    isMusicVideoActiveRef.current = false;
     setIsMusicVideoActive(false);
     setMvStream(null);
     setMvError(null);
@@ -683,6 +743,7 @@ export default function App() {
     }
 
     setShowMusicPlayer(false);
+    setShowLyrics(false);
     setCurrentSong(null);
     setIsPlaying(false);
     if (audioRef.current) {
@@ -700,31 +761,35 @@ export default function App() {
     // No-op: Time updates are handled internally by MusicPlayer via RAF
   };
 
-  const handleLoadedMetadata = () => {
-    const a = activeAudioRef.current;
-    if (a) setDuration(a.duration);
+  const handleLoadedMetadata = (event: React.SyntheticEvent<HTMLAudioElement>) => {
+    const nextDuration = event.currentTarget.duration;
+    if (Number.isFinite(nextDuration) && nextDuration > 0) setDuration(nextDuration);
   };
 
+  const seekPlayback = useCallback((nextTime: number) => {
+    const media = playbackRef.current;
+    if (!media) return;
+    media.currentTime = nextTime;
+    if (usesSplitStreams && mvVideoRef.current && mvVideoRef.current !== media) {
+      try {
+        mvVideoRef.current.currentTime = nextTime;
+      } catch {
+        // ignore
+      }
+    }
+  }, [usesSplitStreams]);
+
   const handleProgressClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const a = activeAudioRef.current;
-    if (!currentSong || duration === 0 || !a) return;
+    const media = playbackRef.current;
+    if (!currentSong || duration === 0 || !media) return;
 
     const progressBar = e.currentTarget;
     const rect = progressBar.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const width = rect.width;
     const percentage = clickX / width;
-    const newTime = percentage * duration;
-
-    a.currentTime = newTime;
-    if (isMusicVideoActive && mvVideoRef.current) {
-      try {
-        mvVideoRef.current.currentTime = newTime;
-      } catch {
-        // ignore
-      }
-    }
-  }, [currentSong, duration, isMusicVideoActive]);
+    seekPlayback(percentage * duration);
+  }, [currentSong, duration, seekPlayback]);
 
   const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const newVolume = parseFloat(e.target.value) / 100;
@@ -732,22 +797,16 @@ export default function App() {
   }, []);
 
   const handleSkipBack = useCallback(() => {
-    const a = activeAudioRef.current;
-    if (!currentSong || !a) return;
-    a.currentTime = Math.max(0, a.currentTime - 10);
-    if (isMusicVideoActive && mvVideoRef.current) {
-      mvVideoRef.current.currentTime = a.currentTime;
-    }
-  }, [currentSong, isMusicVideoActive]);
+    const media = playbackRef.current;
+    if (!currentSong || !media) return;
+    seekPlayback(Math.max(0, media.currentTime - 10));
+  }, [currentSong, seekPlayback]);
 
   const handleSkipForward = useCallback(() => {
-    const a = activeAudioRef.current;
-    if (!currentSong || !a) return;
-    a.currentTime = Math.min(duration, a.currentTime + 10);
-    if (isMusicVideoActive && mvVideoRef.current) {
-      mvVideoRef.current.currentTime = a.currentTime;
-    }
-  }, [currentSong, duration, isMusicVideoActive]);
+    const media = playbackRef.current;
+    if (!currentSong || !media) return;
+    seekPlayback(Math.min(duration, media.currentTime + 10));
+  }, [currentSong, duration, seekPlayback]);
 
   const handleToggleShuffle = useCallback(() => {
     setIsShuffle(prev => !prev);
@@ -762,7 +821,16 @@ export default function App() {
   }, []);
 
   const closeMusicVideo = useCallback(() => {
+    const wasVideo = mvUsesVideoRef.current;
+    const continueAt = playbackRef.current?.currentTime;
+    const keepPlaying = isPlaying;
+    mvUsesVideoRef.current = false;
+    mvRequestRef.current += 1;
+    isMusicVideoActiveRef.current = false;
     setIsMusicVideoActive(false);
+    setMvStream(null);
+    setMvError(null);
+    setIsLoadingMv(false);
 
     if (mvAudioRef.current) mvAudioRef.current.pause();
     if (mvVideoRef.current) mvVideoRef.current.pause();
@@ -770,30 +838,32 @@ export default function App() {
     setIsMvVideoReady(false);
     setIsMvAudioReady(false);
 
+    if (!wasVideo) return;
+
     const mainAudio = audioRef.current;
     if (mainAudio && currentSong) {
-      mainAudio.currentTime = resumeTimeRef.current || 0;
+      const nextTime = Number.isFinite(continueAt) ? continueAt as number : resumeTimeRef.current || 0;
+      mainAudio.currentTime = nextTime;
       setDuration(mainAudio.duration || duration);
-      setIsPlaying(resumeWasPlayingRef.current);
-    } else {
-      setIsPlaying(false);
+      setIsPlaying(keepPlaying);
     }
-  }, [currentSong, duration]);
+  }, [currentSong, duration, isPlaying]);
+
+  closeMusicVideoRef.current = closeMusicVideo;
 
   const handleToggleMusicVideo = useCallback(async () => {
     if (!apiBaseUrl || !currentSong) return;
+    setShowLyrics(false);
 
     if (isMusicVideoActiveRef.current) {
       closeMusicVideo();
       return;
     }
 
-    resumeTimeRef.current = audioRef.current?.currentTime || 0;
+    const requestId = ++mvRequestRef.current;
     resumeWasPlayingRef.current = isPlaying;
-
-    if (audioRef.current) audioRef.current.pause();
-    setIsPlaying(false);
-
+    isMusicVideoActiveRef.current = true;
+    mvUsesVideoRef.current = false;
     setIsMusicVideoActive(true);
     setIsLoadingMv(true);
     setIsMvVideoReady(false);
@@ -802,27 +872,28 @@ export default function App() {
     setMvStream(null);
 
     try {
-      const url = `${apiBaseUrl}/search/exactwithMV?song_title=${encodeURIComponent(currentSong.title)}&artist=${encodeURIComponent(currentSong.uploader)}`;
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          'Accept': 'application/json',
-          'ngrok-skip-browser-warning': 'true',
-          'User-Agent': 'HanyaMusic/1.0'
-        }
-      });
+      const data = await lookupMusicVideo(
+        apiBaseUrl,
+        currentSong.title,
+        currentSong.uploader,
+        isMobileViewRef.current,
+      );
+      if (requestId !== mvRequestRef.current) return;
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`MV search failed: ${response.status} ${errorText}`);
+      if (!data.music_video) {
+        setMvStream(data);
+        setIsLoadingMv(false);
+        return;
       }
 
-      const data: VideoStreamResponse = await response.json();
+      resumeTimeRef.current = audioRef.current?.currentTime || 0;
+      resumeWasPlayingRef.current = audioRef.current ? !audioRef.current.paused : isPlaying;
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      mvUsesVideoRef.current = true;
       setMvStream(data);
-      if (mvVideoRef.current) {
-        mvVideoRef.current.load();
-      }
     } catch (e: unknown) {
+      if (requestId !== mvRequestRef.current) return;
       console.error("MV error:", e);
       const msg = e instanceof Error ? e.message : "Failed to load music video.";
       setMvError(msg);
@@ -830,94 +901,160 @@ export default function App() {
     }
   }, [apiBaseUrl, currentSong, isPlaying, closeMusicVideo]);
 
-  // Keep MV <video> synced with MV <audio>
-  useEffect(() => {
-    if (!isMusicVideoActive) return;
-    const a = mvAudioRef.current;
-    const v = mvVideoRef.current;
-    if (!a || !v) return;
+  const finishMusicVideo = useCallback(() => {
+    if (mvAudioRef.current) mvAudioRef.current.pause();
+    if (mvVideoRef.current) mvVideoRef.current.pause();
 
-    let raf: number | null = null;
-
-    const sync = () => {
-      if (Math.abs(v.currentTime - a.currentTime) > 0.35) {
-        try {
-          v.currentTime = a.currentTime;
-        } catch {
-          // ignore
-        }
-      }
-    };
-
-    const rafSync = () => {
-      sync();
-      raf = requestAnimationFrame(rafSync);
-    };
-
-    const onPlay = () => {
-      const p = v.play();
-      if (p !== undefined) p.catch(() => undefined);
-    };
-
-    const onPause = () => v.pause();
-
-    a.addEventListener("timeupdate", sync, false);
-    a.addEventListener("seeking", sync, false);
-    a.addEventListener("play", onPlay, false);
-    a.addEventListener("pause", onPause, false);
-    raf = requestAnimationFrame(rafSync);
-
-    return () => {
-      a.removeEventListener("timeupdate", sync, false);
-      a.removeEventListener("seeking", sync, false);
-      a.removeEventListener("play", onPlay, false);
-      a.removeEventListener("pause", onPause, false);
-      if (raf !== null) cancelAnimationFrame(raf);
-    };
-  }, [isMusicVideoActive, mvStream]);
-
-  // Coordinate smooth start of MV when both media are buffered/ready
-  useEffect(() => {
-    if (isMusicVideoActive && isMvVideoReady && isMvAudioReady && isLoadingMv) {
-      console.log('MV both streams ready, starting playback...');
-
-      const a = mvAudioRef.current;
-      const v = mvVideoRef.current;
-      if (a && v) {
-        v.currentTime = a.currentTime;
-      }
-
-      if (resumeWasPlayingRef.current) {
-        setIsPlaying(true);
-      }
+    if (isPlayingFromArtistRef.current && artistQueue) {
+      playNextInArtistQueue(true);
+    } else if (playlist.length > 0) {
+      playNextSong(true);
+    } else {
+      mvUsesVideoRef.current = false;
+      isMusicVideoActiveRef.current = false;
+      setIsPlaying(false);
+      setIsMusicVideoActive(false);
+      setMvStream(null);
+      setMvError(null);
       setIsLoadingMv(false);
     }
-  }, [isMusicVideoActive, isMvVideoReady, isMvAudioReady, isLoadingMv]);
+  }, [artistQueue, playlist.length, playNextInArtistQueue, playNextSong]);
 
-  // Track actual music player height so the MV overlay leaves room
+  // Keep the muted video on the separate audio clock.
+  // Small gaps are closed by nudging the picture speed. Larger gaps seek once,
+  // then wait, so the video is not restarted on every frame.
   useEffect(() => {
+    if (!usesSplitStreams) return;
+    const audio = mvAudioRef.current;
+    const video = mvVideoRef.current;
+    if (!audio || !video) return;
+
+    let seekLocked = false;
+    let unlockTimer = 0;
+
+    const snapToAudio = () => {
+      if (video.readyState < 1) return;
+      seekLocked = true;
+      video.playbackRate = 1;
+      window.clearTimeout(unlockTimer);
+      unlockTimer = window.setTimeout(() => {
+        seekLocked = false;
+      }, 700);
+      try {
+        video.currentTime = audio.currentTime;
+      } catch {
+        seekLocked = false;
+      }
+    };
+
+    const sync = () => {
+      if (video.seeking || seekLocked) return;
+
+      if (audio.paused) {
+        if (!video.paused) video.pause();
+        if (video.playbackRate !== 1) video.playbackRate = 1;
+        return;
+      }
+
+      if (video.paused && !video.ended) {
+        const playPromise = video.play();
+        if (playPromise !== undefined) playPromise.catch(() => undefined);
+      }
+
+      if (video.readyState < 2) return;
+
+      const drift = video.currentTime - audio.currentTime;
+      const gap = Math.abs(drift);
+      if (gap > 0.12) {
+        snapToAudio();
+        return;
+      }
+
+      if (gap > 0.04) {
+        video.playbackRate = drift > 0 ? 0.96 : 1.04;
+      } else if (video.playbackRate !== 1) {
+        video.playbackRate = 1;
+      }
+    };
+
+    const onPause = () => {
+      video.pause();
+      video.playbackRate = 1;
+    };
+    const unlock = () => {
+      seekLocked = false;
+      window.clearTimeout(unlockTimer);
+    };
+
+    audio.addEventListener("play", sync);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("seeking", snapToAudio);
+    audio.addEventListener("seeked", snapToAudio);
+    video.addEventListener("seeked", unlock);
+    video.addEventListener("playing", sync);
+
+    const timer = window.setInterval(sync, 200);
+    sync();
+
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(unlockTimer);
+      audio.removeEventListener("play", sync);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("seeking", snapToAudio);
+      audio.removeEventListener("seeked", snapToAudio);
+      video.removeEventListener("seeked", unlock);
+      video.removeEventListener("playing", sync);
+      video.playbackRate = 1;
+    };
+  }, [usesSplitStreams, mvStream]);
+
+  // Start playback once the music video media is buffered.
+  useEffect(() => {
+    if (!mvHasVideo || !isLoadingMv) return;
+    if (usesProxyStream ? !isMvVideoReady : !isMvAudioReady) return;
+
+    const media = playbackRef.current;
+    const video = mvVideoRef.current;
+    if (usesSplitStreams && media && video) {
+      try {
+        video.currentTime = media.currentTime;
+      } catch {
+        // The picture stream may still be buffering.
+      }
+    }
+
+    if (resumeWasPlayingRef.current) {
+      setIsPlaying(true);
+    }
+    setIsLoadingMv(false);
+  }, [mvHasVideo, isLoadingMv, isMvVideoReady, isMvAudioReady, usesProxyStream, usesSplitStreams]);
+
+  // Track the floating player so the video and lyrics stop at its top edge.
+  useEffect(() => {
+    if (!showMusicPlayer) return;
+    const el = document.querySelector(".music-player.show");
+    if (!el) return;
+
     const measure = () => {
-      const el = document.querySelector(".music-player.show") as HTMLElement | null;
-      if (!el) return;
       const rect = el.getBoundingClientRect();
       const next = Math.max(96, Math.round(window.innerHeight - rect.top));
-      if (next !== musicPlayerHeight) setMusicPlayerHeight(next);
+      setMusicPlayerHeight((current) => (current === next ? current : next));
     };
 
     measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
     window.addEventListener("resize", measure);
-
-    const id = window.setInterval(measure, 400);
-
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", measure);
-      window.clearInterval(id);
     };
-  }, [showMusicPlayer, isMobileView, musicPlayerHeight]);
+  }, [showMusicPlayer, isMobileView, isSidebarCollapsed]);
 
-  // Keep MV video play/pause aligned when toggling isPlaying
+  // Keep the muted video play/pause aligned when toggling isPlaying.
   useEffect(() => {
-    if (!isMusicVideoActive) return;
+    if (!usesSplitStreams) return;
     const v = mvVideoRef.current;
     if (!v) return;
     if (isPlaying) {
@@ -926,13 +1063,16 @@ export default function App() {
     } else {
       v.pause();
     }
-  }, [isMusicVideoActive, isPlaying]);
+  }, [usesSplitStreams, isPlaying]);
 
   const handleToggleMenu = useCallback(() => {
-    if (isMobileView) {
-      toggleSidebar();
-    }
-  }, [isMobileView, toggleSidebar]);
+    if (!currentSong) return;
+    setShowLyrics((open) => {
+      const next = !open;
+      if (next && isMusicVideoActiveRef.current) closeMusicVideo();
+      return next;
+    });
+  }, [currentSong, closeMusicVideo]);
 
   const handleToggleMic = useCallback(() => {
     console.log('Mic button clicked - implement voice search');
@@ -977,11 +1117,12 @@ export default function App() {
     });
     setIsLoggedIn(true);
     setShowLoginModal(false);
+    setLoginNotice(null);
     setActiveTab("Home");
   }, []);
 
   const handleSignIn = useCallback(() => {
-    console.log('Sign in clicked');
+    setLoginNotice(null);
     setShowLoginModal(true);
   }, []);
 
@@ -993,8 +1134,8 @@ export default function App() {
     setActiveTab("Home");
   }, []);
 
-  const handleChangePassword = useCallback(() => {
-    alert("Change password functionality will be implemented in the next update.");
+  const handleSettings = useCallback(() => {
+    alert("Settings are on the way.");
   }, []);
 
   // Detect user country using IP geolocation
@@ -1144,6 +1285,7 @@ export default function App() {
   }
 
   return (
+    <LikedSongsProvider apiBaseUrl={apiBaseUrl} isLoggedIn={isLoggedIn}>
     <div className="app-container">
       {/* Sidebar */}
       <Sidebar
@@ -1180,8 +1322,9 @@ export default function App() {
         onSignIn={handleSignIn}
         onSignUp={handleDirectRegister}
         onLogout={handleLogout}
-        onChangePassword={handleChangePassword}
+        onSettings={handleSettings}
         onSearchChange={handleSearchInputChange}
+        onSearchFocus={handleSearchFocus}
         onKeyPress={handleKeyPress}
         onClearSearch={handleClearSearch}
         onToggleSidebar={toggleSidebar}
@@ -1231,7 +1374,7 @@ export default function App() {
         isLoadingStream={isLoadingStream}
         showPlayer={showMusicPlayer}
         isSidebarCollapsed={isSidebarCollapsed}
-        audioRef={activeAudioRef}
+        audioRef={playbackRef}
         isMobileView={isMobileView}
         duration={duration}
         volume={volume}
@@ -1248,7 +1391,20 @@ export default function App() {
         onToggleRepeat={handleToggleRepeat}
         onToggleMusicVideo={handleToggleMusicVideo}
         onToggleMenu={handleToggleMenu}
+        menuActive={showLyrics}
         onToggleMic={handleToggleMic}
+      />
+
+      <LyricsPage
+        isOpen={showLyrics && !!currentSong}
+        apiBaseUrl={apiBaseUrl}
+        songTitle={currentSong?.title || ""}
+        artist={currentSong?.uploader || ""}
+        audioRef={playbackRef}
+        isSidebarCollapsed={isSidebarCollapsed}
+        isMobileView={isMobileView}
+        playerHeight={musicPlayerHeight}
+        onClose={() => setShowLyrics(false)}
       />
 
       {/* Music Video Overlay */}
@@ -1261,8 +1417,32 @@ export default function App() {
         isSidebarCollapsed={isSidebarCollapsed}
         isMobileView={isMobileView}
         playerHeight={musicPlayerHeight}
+        videoMuted={!usesProxyStream}
         onClose={closeMusicVideo}
         onReady={() => setIsMvVideoReady(true)}
+        onEnded={usesProxyStream ? finishMusicVideo : undefined}
+        onPlaybackError={usesProxyStream ? () => {
+          setMvError("Failed to play music video.");
+          setIsLoadingMv(false);
+        } : undefined}
+        onVideoMetadata={() => {
+          const video = mvVideoRef.current;
+          if (!video) return;
+          if (usesProxyStream) {
+            video.currentTime = resumeTimeRef.current || 0;
+            setDuration(video.duration || 0);
+            return;
+          }
+          const audioTime = mvAudioRef.current?.currentTime;
+          const target = Number.isFinite(audioTime) && (audioTime as number) > 0
+            ? audioTime as number
+            : resumeTimeRef.current || 0;
+          try {
+            video.currentTime = target;
+          } catch {
+            // The picture stream may still be buffering.
+          }
+        }}
       />
 
       {/* Audio Element - Keep it in App.tsx for centralized control */}
@@ -1273,6 +1453,7 @@ export default function App() {
           src={currentSong.stream_url}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
+          onDurationChange={handleLoadedMetadata}
           onError={(e) => {
             console.error('Audio error:', e);
             alert('Failed to play audio. Please try another song.');
@@ -1283,7 +1464,7 @@ export default function App() {
       )}
 
       {/* MV Audio Element (separate audio stream) */}
-      {currentSong && isMusicVideoActive && mvStream?.audio_url && (
+      {currentSong && usesSplitStreams && mvStream?.audio_url && (
         <audio
           ref={mvAudioRef}
           key={`${currentSong.videoId}-mv`}
@@ -1295,26 +1476,11 @@ export default function App() {
             setDuration(a.duration);
             setIsMvAudioReady(true);
           }}
-          onEnded={() => {
-            console.log('MV audio ended, moving to next song with music video...');
-
-            if (mvAudioRef.current) mvAudioRef.current.pause();
-            if (mvVideoRef.current) mvVideoRef.current.pause();
-
-            if (isPlayingFromArtistRef.current && artistQueue) {
-              playNextInArtistQueue(true);
-            } else if (playlist.length > 0) {
-              playNextSong(true);
-            } else {
-              setIsPlaying(false);
-              setIsMusicVideoActive(false);
-              setMvStream(null);
-              setMvError(null);
-            }
-          }}
+          onEnded={finishMusicVideo}
           onError={(e) => {
             console.error('MV audio error:', e);
             setMvError('Failed to play MV audio stream.');
+            setIsLoadingMv(false);
           }}
           style={{ display: 'none' }}
         />
@@ -1346,11 +1512,16 @@ export default function App() {
       {/* Login Modal */}
       <LoginModal
         isOpen={showLoginModal}
-        onClose={() => setShowLoginModal(false)}
+        notice={loginNotice}
+        onClose={() => {
+          setShowLoginModal(false);
+          setLoginNotice(null);
+        }}
         onLoginSuccess={handleLoginSuccess}
         onSignUpContinue={handleContinueToRegister}
         apiBaseUrl={apiBaseUrl}
       />
     </div>
+    </LikedSongsProvider>
   );
 }

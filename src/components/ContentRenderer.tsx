@@ -6,6 +6,8 @@ import { ArtistDetailView } from "./ArtistDetailView";
 import { SongPreviewCard } from "./SongPreviewCard";
 import { SongListItem } from "./SongListItem";
 import { MarqueeText } from "./MarqueeText";
+import { LikeButton } from "./Playlist/likedSongs";
+import { Playlist } from "./Playlist/Playlist";
 import type { Song, TopArtist, TopSong, RelatedArtist } from "../types";
 
 interface ContentRendererProps {
@@ -213,101 +215,38 @@ export const ContentRenderer = React.memo(({
       eyebrow: string;
       title: string;
       subtitle: string;
-      featuredLabel: string;
-      listTitle: string;
-      listSubtitle: string;
       local?: boolean;
     }
   ) => {
-    const leadSong = songs[0];
-    const podiumSongs = songs.slice(0, 3);
-    const rankedSongs = songs.slice(podiumSongs.length >= 3 ? 3 : 0);
-    const podiumOrder = podiumSongs.length >= 3
-      ? [podiumSongs[1], podiumSongs[0], podiumSongs[2]]
-      : podiumSongs;
-
     return (
-      <div className="artists-page songs-page">
+      <div className="chart-list-page songs-page">
         <button className="back-button" onClick={() => setCurrentView('home')}>
           <ArrowLeft size={20} />
           <span>Back to Home</span>
         </button>
 
-        <section className="artists-hero">
-          <div className="artists-hero-copy">
-            <p className="home-eyebrow">
-              {copy.local ? <Flame size={14} /> : <Globe size={14} />}
-              {copy.eyebrow}
-            </p>
-            <h1 className="artists-hero-title">{copy.title}</h1>
-            <p className="artists-hero-subtitle">{copy.subtitle}</p>
-            <p className="artists-hero-count">{songs.length} tracks on the board</p>
-          </div>
+        <header className="chart-list-header">
+          <p className="home-eyebrow">
+            {copy.local ? <Flame size={14} /> : <Globe size={14} />}
+            {copy.eyebrow}
+          </p>
+          <h1>{copy.title}</h1>
+          <p>Hover a card to preview. Click it to play.</p>
+        </header>
 
-          {leadSong && (
-            <button
-              type="button"
-              className="artists-hero-featured"
-              onClick={() => handleChartSongClick(leadSong, songs)}
-            >
-              <div
-                className="artists-hero-photo"
-                style={{ backgroundImage: `url(${leadSong.thumbnail})` }}
-              >
-                <span className="artists-hero-badge">#1</span>
-              </div>
-              <div className="artists-hero-featured-meta">
-                <span>{copy.featuredLabel}</span>
-                <strong>{leadSong.song_name}</strong>
-                <em>{leadSong.artist_name}</em>
-              </div>
-            </button>
-          )}
-        </section>
-
-        {podiumSongs.length >= 3 && (
-          <section className="artists-podium">
-            {podiumOrder.map((song) => (
-              <button
-                type="button"
-                key={`podium-song-${song.rank}`}
-                className={`artists-podium-card ${song.rank === 1 ? "is-first" : ""}`}
-                onClick={() => handleChartSongClick(song, songs)}
-              >
-                <span className="artists-podium-rank">#{song.rank}</span>
-                <div
-                  className="artists-podium-photo"
-                  style={{ backgroundImage: `url(${song.thumbnail})` }}
-                />
-                <span className="artists-podium-name">{song.song_name}</span>
-                <span className="artists-podium-sub">{song.artist_name}</span>
-              </button>
+        <section className="chart-card-grid">
+          <div className="chart-card-grid-inner">
+            {songs.map((song, index) => (
+              <SongListItem
+                key={`full-song-${song.rank}-${index}`}
+                song={song}
+                index={index}
+                onOpen={(item) => handleChartSongClick(item, songs)}
+                previewDisabled={Boolean(isPlayingAnySong)}
+              />
             ))}
-          </section>
-        )}
-
-        {rankedSongs.length > 0 && (
-          <section className="artists-list-section">
-            <div className="home-section-header">
-              <div>
-                <h2 className="section-heading">
-                  {podiumSongs.length >= 3 ? copy.listTitle : "Full ranking"}
-                </h2>
-                <p className="section-subtitle">{copy.listSubtitle}</p>
-              </div>
-            </div>
-            <div className="artist-list-container">
-              {rankedSongs.map((song, index) => (
-                <SongListItem
-                  key={`full-song-${song.rank}-${index}`}
-                  song={song}
-                  index={index}
-                  onOpen={(song) => handleChartSongClick(song, songs)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+          </div>
+        </section>
       </div>
     );
   };
@@ -484,6 +423,15 @@ export const ContentRenderer = React.memo(({
                 <div className="play-overlay">
                   <Play size={40} fill="white" color="white" />
                 </div>
+                <LikeButton
+                  song={{
+                    videoId: topSong.videoId,
+                    title: topSong.title,
+                    artist: topSong.uploader,
+                    imageUrl: topSong.thumbnail_url,
+                    duration: topSong.duration,
+                  }}
+                />
               </div>
               <div className="search-featured-copy">
                 <span className="search-featured-label">Best match</span>
@@ -534,10 +482,11 @@ export const ContentRenderer = React.memo(({
             <h2 className="section-heading">Songs</h2>
           </div>
           <div className="search-song-list">
-            <div className="search-song-list-header">
+            <div className={`search-song-list-header${isLoggedIn ? " has-like" : ""}`}>
               <span>#</span>
               <span className="search-song-header-title">Title</span>
               <span>Duration</span>
+              {isLoggedIn && <span />}
               <span>Views</span>
             </div>
             {searchResults.map((song, index) => {
@@ -545,7 +494,7 @@ export const ContentRenderer = React.memo(({
               return (
                 <div
                   key={`${song.videoId}-${index}`}
-                  className={`search-song-row ${isPlaying ? "is-playing" : ""}`}
+                  className={`search-song-row${isPlaying ? " is-playing" : ""}${isLoggedIn ? " has-like" : ""}`}
                   onClick={() => playFromSearch(song, index)}
                 >
                   <span className="search-song-index">
@@ -564,6 +513,17 @@ export const ContentRenderer = React.memo(({
                     <MarqueeText className="search-song-artist" text={song.uploader} />
                   </div>
                   <span className="search-song-duration">{song.duration}</span>
+                  {isLoggedIn && (
+                    <LikeButton
+                      song={{
+                        videoId: song.videoId,
+                        title: song.title,
+                        artist: song.uploader,
+                        imageUrl: song.thumbnail_url,
+                        duration: song.duration,
+                      }}
+                    />
+                  )}
                   <span className="search-song-views">{song.view_count}</span>
                 </div>
               );
@@ -577,110 +537,34 @@ export const ContentRenderer = React.memo(({
   if (activeTab === "Home") {
     // Show full list views
     if (currentView === 'artists' && topArtists.length > 0) {
-      const leadArtist = topArtists[0];
-      const podiumArtists = topArtists.slice(0, 3);
-      const rankedArtists = topArtists.slice(podiumArtists.length >= 3 ? 3 : 0);
-      const podiumOrder = podiumArtists.length >= 3
-        ? [podiumArtists[1], podiumArtists[0], podiumArtists[2]]
-        : podiumArtists;
-
       return (
-        <div className="artists-page">
+        <div className="chart-list-page">
           <button className="back-button" onClick={() => setCurrentView('home')}>
             <ArrowLeft size={20} />
             <span>Back to Home</span>
           </button>
 
-          <section className="artists-hero">
-            <div className="artists-hero-copy">
-              <p className="home-eyebrow">
-                <Trophy size={14} />
-                Global rankings
-              </p>
-              <h1 className="artists-hero-title">Top Global Artists</h1>
-              <p className="artists-hero-subtitle">
-                The names heating up worldwide right now. Tap anyone to open their catalog.
-              </p>
-              <p className="artists-hero-count">{topArtists.length} artists on the board</p>
+          <header className="chart-list-header">
+            <p className="home-eyebrow">
+              <Trophy size={14} />
+              Global rankings
+            </p>
+            <h1>Top Global Artists</h1>
+            <p>Click an artist card to see their songs.</p>
+          </header>
+
+          <section className="chart-card-grid">
+            <div className="chart-card-grid-inner">
+              {topArtists.map((artist, index) => (
+                <ArtistListItem
+                  key={`full-artist-${artist.rank}-${index}`}
+                  artist={artist}
+                  index={index}
+                  onClick={handleArtistClick}
+                />
+              ))}
             </div>
-
-            {leadArtist && (
-              <button
-                type="button"
-                className="artists-hero-featured"
-                onClick={() => handleArtistClick(leadArtist.artist_name)}
-              >
-                <div
-                  className={`artists-hero-photo ${leadArtist.thumbnail ? "" : "is-fallback"}`}
-                  style={leadArtist.thumbnail ? { backgroundImage: `url(${leadArtist.thumbnail})` } : undefined}
-                >
-                  {!leadArtist.thumbnail && (
-                    <span className="artist-fallback-letter">
-                      {leadArtist.artist_name.trim().charAt(0).toUpperCase() || "?"}
-                    </span>
-                  )}
-                  <span className="artists-hero-badge">#1</span>
-                </div>
-                <div className="artists-hero-featured-meta">
-                  <span>Currently on top</span>
-                  <strong>{leadArtist.artist_name}</strong>
-                </div>
-              </button>
-            )}
           </section>
-
-          {podiumArtists.length >= 3 && (
-            <section className="artists-podium">
-              {podiumOrder.map((artist) => {
-                const hasThumbnail = Boolean(artist.thumbnail);
-                const initial = artist.artist_name.trim().charAt(0).toUpperCase() || "?";
-                return (
-                  <button
-                    type="button"
-                    key={`podium-${artist.rank}`}
-                    className={`artists-podium-card ${artist.rank === 1 ? "is-first" : ""}`}
-                    onClick={() => handleArtistClick(artist.artist_name)}
-                  >
-                    <span className="artists-podium-rank">#{artist.rank}</span>
-                    <div
-                      className={`artists-podium-photo ${hasThumbnail ? "" : "is-fallback"}`}
-                      style={hasThumbnail ? { backgroundImage: `url(${artist.thumbnail})` } : undefined}
-                    >
-                      {!hasThumbnail && <span className="artist-fallback-letter">{initial}</span>}
-                    </div>
-                    <span className="artists-podium-name">{artist.artist_name}</span>
-                  </button>
-                );
-              })}
-            </section>
-          )}
-
-          {rankedArtists.length > 0 && (
-            <section className="artists-list-section">
-              <div className="home-section-header">
-                <div>
-                  <h2 className="section-heading">
-                    {podiumArtists.length >= 3 ? "The rest of the chart" : "Full ranking"}
-                  </h2>
-                  <p className="section-subtitle">
-                    {podiumArtists.length >= 3
-                      ? "Keep scrolling the global ranking"
-                      : "Tap an artist to open their songs"}
-                  </p>
-                </div>
-              </div>
-              <div className="artist-list-container">
-                {rankedArtists.map((artist, index) => (
-                  <ArtistListItem
-                    key={`full-artist-${artist.rank}-${index}`}
-                    artist={artist}
-                    index={index}
-                    onClick={handleArtistClick}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       );
     }
@@ -689,10 +573,7 @@ export const ContentRenderer = React.memo(({
       return renderSongsChartPage(topGlobalSongs, {
         eyebrow: "Worldwide charts",
         title: "Top Global Songs",
-        subtitle: "The tracks burning up around the world. Hover a row to preview, tap to play.",
-        featuredLabel: "Currently on top",
-        listTitle: "The rest of the chart",
-        listSubtitle: "Hover to preview, tap to play",
+        subtitle: "The full worldwide board. Hover a row to preview, tap to play.",
       });
     }
 
@@ -701,10 +582,7 @@ export const ContentRenderer = React.memo(({
       return renderSongsChartPage(topCountrySongs, {
         eyebrow: "Local heat",
         title: `Top in ${countryName}`,
-        subtitle: `What's playing in ${countryName} right now. Hover a row to preview, tap to play.`,
-        featuredLabel: `Hottest in ${countryName}`,
-        listTitle: "The rest of the chart",
-        listSubtitle: "Hover to preview, tap to play",
+        subtitle: `The full chart in ${countryName}. Hover a row to preview, tap to play.`,
         local: true,
       });
     }
@@ -734,69 +612,133 @@ export const ContentRenderer = React.memo(({
 
     const featuredSong = topGlobalSongs[0];
     const chartSongs = topGlobalSongs.slice(1, 5);
-    const remainingGlobalSongs = topGlobalSongs.slice(5, 5 + maxDisplayItems);
+    const boardCount = Math.min(6, Math.max(4, maxDisplayItems));
+    const boardSongs = topGlobalSongs.slice(5, 5 + boardCount);
     const homeArtists = topArtists.slice(0, 12);
-    const homeCountrySongs = topCountrySongs.slice(0, maxDisplayItems);
+    const homeCountrySongs = topCountrySongs.slice(0, boardCount);
+    const countryName = getCountryName(userCountry);
 
     return (
       <div ref={gridRef} className="home-page">
-        <section className="home-hero slide-up">
-          <div className="home-hero-copy">
-            <p className="home-eyebrow">
-              <Flame size={14} />
-              HanyaMusic charts
-            </p>
-            <h1 className="home-hero-title">{getGreeting()}</h1>
-            <p className="home-hero-subtitle">
-              {isLoggedIn
-                ? "The tracks and artists heating up around the world, curated for you."
-                : "Hear what's burning worldwide. Sign up to save playlists and pick up where you left off."}
-            </p>
-            {!isLoggedIn && (
-              <button className="home-hero-cta" onClick={onShowSignUp}>
-                Sign Up Free
-              </button>
-            )}
-          </div>
+        <section className="home-stage slide-up">
+          {featuredSong?.thumbnail && (
+            <div
+              className="home-stage-wash"
+              style={{ backgroundImage: `url(${featuredSong.thumbnail})` }}
+              aria-hidden="true"
+            />
+          )}
+          <div className="home-stage-grid">
+            <div className="home-stage-copy">
+              <p className="home-eyebrow">
+                <Flame size={14} />
+                Tonight on HanyaMusic
+              </p>
+              <h1 className="home-hero-title">{getGreeting()}</h1>
+              <p className="home-hero-subtitle">
+                {isLoggedIn
+                  ? "Charts from around the world, ready when you are."
+                  : "Hear what's climbing worldwide. Sign up to save playlists and pick up where you left off."}
+              </p>
+              <div className="home-stats">
+                {topArtists.length > 0 && (
+                  <span className="home-stat">
+                    <strong>{topArtists.length}</strong>
+                    artists
+                  </span>
+                )}
+                {topGlobalSongs.length > 0 && (
+                  <span className="home-stat">
+                    <strong>{topGlobalSongs.length}</strong>
+                    global tracks
+                  </span>
+                )}
+                {topCountrySongs.length > 0 && (
+                  <span className="home-stat">
+                    <strong>{countryName}</strong>
+                    near you
+                  </span>
+                )}
+              </div>
+              <div className="home-stage-actions">
+                {featuredSong && (
+                  <button
+                    type="button"
+                    className="home-hero-cta"
+                    onClick={() => handleChartSongClick(featuredSong, topGlobalSongs)}
+                  >
+                    <Play size={16} fill="currentColor" />
+                    Play #1
+                  </button>
+                )}
+                {!isLoggedIn && (
+                  <button type="button" className="home-ghost-cta" onClick={onShowSignUp}>
+                    Sign up free
+                  </button>
+                )}
+                {topArtists.length > 0 && (
+                  <button type="button" className="home-ghost-cta" onClick={() => setCurrentView('artists')}>
+                    Top artists
+                  </button>
+                )}
+              </div>
+            </div>
 
-          {featuredSong && (
-            <div className="home-hero-charts">
-              <div className="home-featured-wrap">
+            {featuredSong && (
+              <div className="home-poster-wrap">
+                <p className="home-poster-kicker">No. 1 worldwide</p>
                 <SongPreviewCard
                   song={featuredSong}
                   index={0}
                   onPlay={onPlaySong}
                   onPlayChart={(song) => handleChartSongClick(song, topGlobalSongs)}
-                  className="home-featured-card"
+                  className="home-poster"
                   rankBadge="#1"
+                  previewDisabled={Boolean(isPlayingAnySong)}
                 />
               </div>
-              {chartSongs.length > 0 && (
-                <div className="home-chart-list">
-                  {chartSongs.map((song, index) => (
-                    <div key={`chart-${song.rank}-${index}`} className="home-chart-item">
-                      <span className="home-chart-rank">{song.rank}</span>
-                      <SongPreviewCard
-                        song={song}
-                        index={index + 1}
-                        onPlay={onPlaySong}
-                        onPlayChart={(chartSong) => handleChartSongClick(chartSong, topGlobalSongs)}
-                        className="home-chart-row"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
+        {chartSongs.length > 0 && (
+          <section className="home-climbers slide-up">
+            <div className="home-section-header">
+              <div>
+                <h2 className="section-heading">Climbing right now</h2>
+                <p className="section-subtitle">Ranks 2–5 on the global chart. Hover a row to preview.</p>
+              </div>
+              {topGlobalSongs.length > 5 && (
+                <button className="home-see-all" onClick={() => setCurrentView('globalSongs')}>
+                  Full chart
+                  <ChevronRight size={18} />
+                </button>
+              )}
+            </div>
+            <div className="home-climber-grid">
+              {chartSongs.map((song, index) => (
+                <div key={`chart-${song.rank}-${index}`} className="home-chart-item">
+                  <span className="home-chart-rank">{song.rank}</span>
+                  <SongPreviewCard
+                    song={song}
+                    index={index + 1}
+                    onPlay={onPlaySong}
+                    onPlayChart={(chartSong) => handleChartSongClick(chartSong, topGlobalSongs)}
+                    className="home-chart-row"
+                    previewDisabled={Boolean(isPlayingAnySong)}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {topArtists.length > 0 && (
-          <div className="section-container slide-up">
+          <section className="section-container home-artists slide-up">
             <div className="home-section-header">
               <div>
                 <h2 className="section-heading">Top Global Artists</h2>
-                <p className="section-subtitle">Scroll to explore the names dominating worldwide</p>
+                <p className="section-subtitle">Click an artist card to see more</p>
               </div>
               {topArtists.length > homeArtists.length && (
                 <button className="home-see-all" onClick={() => setCurrentView('artists')}>
@@ -815,62 +757,74 @@ export const ContentRenderer = React.memo(({
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
-        {remainingGlobalSongs.length > 0 && (
-          <div className="section-container slide-up">
-            <div className="home-section-header">
-              <div>
-                <h2 className="section-heading">More Global Hits</h2>
-                <p className="section-subtitle">Hover over a song to preview</p>
-              </div>
-              {topGlobalSongs.length > 5 && (
-                <button className="home-see-all" onClick={() => setCurrentView('globalSongs')}>
-                  See all
-                  <ChevronRight size={18} />
-                </button>
-              )}
-            </div>
-            <div className="music-grid">
-              {remainingGlobalSongs.map((song, index) => (
-                <SongPreviewCard
-                  key={`global-song-${song.rank}-${index}`}
-                  song={song}
-                  index={index}
-                  onPlay={onPlaySong}
-                  onPlayChart={(chartSong) => handleChartSongClick(chartSong, topGlobalSongs)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+        {(boardSongs.length > 0 || homeCountrySongs.length > 0) && (
+          <div className="home-boards">
+            {boardSongs.length > 0 && (
+              <section className="home-board slide-up">
+                <div className="home-section-header">
+                  <div>
+                    <h2 className="section-heading">More worldwide</h2>
+                    <p className="section-subtitle">Click a song to play it</p>
+                  </div>
+                  {topGlobalSongs.length > 5 && (
+                    <button className="home-see-all" onClick={() => setCurrentView('globalSongs')}>
+                      See all
+                      <ChevronRight size={18} />
+                    </button>
+                  )}
+                </div>
+                <div className="home-board-list">
+                  {boardSongs.map((song, index) => (
+                    <div key={`global-song-${song.rank}-${index}`} className="home-chart-item">
+                      <span className="home-chart-rank">{song.rank}</span>
+                      <SongPreviewCard
+                        song={song}
+                        index={index}
+                        onPlay={onPlaySong}
+                        onPlayChart={(chartSong) => handleChartSongClick(chartSong, topGlobalSongs)}
+                        className="home-chart-row"
+                        previewDisabled={Boolean(isPlayingAnySong)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
-        {topCountrySongs.length > 0 && (
-          <div className="section-container slide-up">
-            <div className="home-section-header">
-              <div>
-                <h2 className="section-heading">Top in {getCountryName(userCountry)}</h2>
-                <p className="section-subtitle">Local heat, hover to preview</p>
-              </div>
-              {topCountrySongs.length > homeCountrySongs.length && (
-                <button className="home-see-all" onClick={() => setCurrentView('countrySongs')}>
-                  See all
-                  <ChevronRight size={18} />
-                </button>
-              )}
-            </div>
-            <div className="music-grid">
-              {homeCountrySongs.map((song, index) => (
-                <SongPreviewCard
-                  key={`country-song-${song.rank}-${index}`}
-                  song={song}
-                  index={index}
-                  onPlay={onPlaySong}
-                  onPlayChart={(chartSong) => handleChartSongClick(chartSong, topCountrySongs)}
-                />
-              ))}
-            </div>
+            {homeCountrySongs.length > 0 && (
+              <section className="home-board slide-up">
+                <div className="home-section-header">
+                  <div>
+                    <h2 className="section-heading">Top in {countryName}</h2>
+                    <p className="section-subtitle">Click a song to play it</p>
+                  </div>
+                  {topCountrySongs.length > homeCountrySongs.length && (
+                    <button className="home-see-all" onClick={() => setCurrentView('countrySongs')}>
+                      See all
+                      <ChevronRight size={18} />
+                    </button>
+                  )}
+                </div>
+                <div className="home-board-list">
+                  {homeCountrySongs.map((song, index) => (
+                    <div key={`country-song-${song.rank}-${index}`} className="home-chart-item">
+                      <span className="home-chart-rank">{song.rank}</span>
+                      <SongPreviewCard
+                        song={song}
+                        index={index}
+                        onPlay={onPlaySong}
+                        onPlayChart={(chartSong) => handleChartSongClick(chartSong, topCountrySongs)}
+                        className="home-chart-row"
+                        previewDisabled={Boolean(isPlayingAnySong)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
 
@@ -900,6 +854,15 @@ export const ContentRenderer = React.memo(({
           Search for your favorite music using the search bar above
         </p>
       </div>
+    );
+  } else if (activeTab === "Playlists") {
+    return (
+      <Playlist
+        apiBaseUrl={apiBaseUrl}
+        isLoggedIn={isLoggedIn}
+        onPlaySong={onPlaySong}
+        onSetPlaylist={onSetPlaylist}
+      />
     );
   }
 

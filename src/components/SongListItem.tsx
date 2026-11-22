@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Play, Volume2 } from "lucide-react";
 import type { TopSong } from "../types";
+import { MarqueeText } from "./MarqueeText";
+import { LikeButton } from "./Playlist/likedSongs";
 
 interface SongListItemProps {
   song: TopSong;
   index: number;
   onOpen: (song: TopSong) => void;
+  previewDisabled?: boolean;
 }
 
 let currentPreviewAudio: HTMLAudioElement | null = null;
 
-export const SongListItem = ({ song, index, onOpen }: SongListItemProps) => {
+export const SongListItem = ({ song, index, onOpen, previewDisabled = false }: SongListItemProps) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const previewTimeoutRef = useRef<number | null>(null);
+  const previewDisabledRef = useRef(previewDisabled);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
-  const isTopThree = song.rank <= 3;
+  previewDisabledRef.current = previewDisabled;
 
   const stopPreview = () => {
     if (previewTimeoutRef.current) {
@@ -32,11 +36,12 @@ export const SongListItem = ({ song, index, onOpen }: SongListItemProps) => {
   };
 
   const handleMouseEnter = () => {
-    if (!song.preview_url) return;
+    if (previewDisabledRef.current || !song.preview_url) return;
     if (previewTimeoutRef.current) {
       clearTimeout(previewTimeoutRef.current);
     }
     previewTimeoutRef.current = window.setTimeout(() => {
+      if (previewDisabledRef.current) return;
       if (currentPreviewAudio && currentPreviewAudio !== audioRef.current) {
         currentPreviewAudio.pause();
         currentPreviewAudio.currentTime = 0;
@@ -67,30 +72,48 @@ export const SongListItem = ({ song, index, onOpen }: SongListItemProps) => {
     onOpen(song);
   };
 
+  useEffect(() => {
+    if (previewDisabled) stopPreview();
+  }, [previewDisabled]);
+
   useEffect(() => () => stopPreview(), []);
 
   return (
-    <button
-      type="button"
-      className={`artist-list-item ${isTopThree ? "is-top" : ""} ${isPreviewPlaying ? "is-previewing" : ""}`}
-      style={{ animationDelay: `${Math.min(index, 12) * 0.03}s` }}
+    <div
+      role="button"
+      tabIndex={0}
+      className={`chart-card ${isPreviewPlaying ? "is-previewing" : ""}`}
+      style={{ animationDelay: `${Math.min(index, 12) * 0.04}s` }}
       onClick={handleClick}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          handleClick();
+        }
+      }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={stopPreview}
     >
-      <span className="artist-list-rank">#{song.rank}</span>
       <div
-        className="artist-list-image song-list-image"
+        className="chart-card-photo"
         style={{ backgroundImage: `url(${song.thumbnail})` }}
       >
-        <span className="song-list-play">
-          {isPreviewPlaying ? <Volume2 size={16} /> : <Play size={16} fill="currentColor" />}
+        <span className="chart-card-rank">#{song.rank}</span>
+        <LikeButton
+          song={{
+            title: song.song_name,
+            artist: song.artist_name,
+            imageUrl: song.thumbnail,
+          }}
+        />
+        <span className="chart-card-hover">
+          {isPreviewPlaying ? <Volume2 size={18} /> : <Play size={18} fill="currentColor" />}
+          {isPreviewPlaying ? "Preview" : "Play"}
         </span>
       </div>
-      <span className="song-list-meta">
-        <span className="artist-list-name">{song.song_name}</span>
-        <span className="song-list-artist">{song.artist_name}</span>
-      </span>
-    </button>
+      <MarqueeText className="chart-card-name" text={song.song_name} />
+      <MarqueeText className="chart-card-action" text={song.artist_name} />
+    </div>
   );
 };

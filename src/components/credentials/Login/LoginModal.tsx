@@ -1,5 +1,38 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Lock, Eye, EyeOff, User } from "lucide-react";
+import "./styles/Login.css";
+
+const KEYS = [
+    { label: "C", freq: 261.63, note: "♩" },
+    { label: "D", freq: 293.66, note: "♪" },
+    { label: "E", freq: 329.63, note: "♫" },
+    { label: "G", freq: 392.0, note: "♬" },
+    { label: "A", freq: 440.0, note: "♪" },
+    { label: "C", freq: 523.25, note: "♫" },
+];
+
+let sharedAudio: AudioContext | null = null;
+
+function playKey(freq: number) {
+    const AudioCtx = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudio) sharedAudio = new AudioCtx();
+    if (sharedAudio.state === "suspended") {
+        void sharedAudio.resume();
+    }
+    const now = sharedAudio.currentTime;
+    const osc = sharedAudio.createOscillator();
+    const gain = sharedAudio.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    osc.connect(gain);
+    gain.connect(sharedAudio.destination);
+    osc.start(now);
+    osc.stop(now + 0.44);
+}
 
 interface LoginModalProps {
     isOpen: boolean;
@@ -7,6 +40,7 @@ interface LoginModalProps {
     onLoginSuccess: (userData: UserData) => void;
     onSignUpContinue: () => void;
     apiBaseUrl: string;
+    notice?: string | null;
 }
 
 interface UserData {
@@ -19,7 +53,7 @@ interface UserData {
     token_type: string;
 }
 
-export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, apiBaseUrl }: LoginModalProps) => {
+export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, apiBaseUrl, notice }: LoginModalProps) => {
     const [formData, setFormData] = useState({
         identifier: "", // Can be username or email
         password: ""
@@ -27,6 +61,10 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [activeKey, setActiveKey] = useState<number | null>(null);
+    const [floatingNotes, setFloatingNotes] = useState<{ id: number; keyIndex: number; symbol: string }[]>([]);
+    const keyTimer = useRef<number | null>(null);
+    const noteId = useRef(0);
 
     const handleSignUp = () => {
         onSignUpContinue();
@@ -41,8 +79,29 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
             });
             setError(null);
             setShowPassword(false);
+            setActiveKey(null);
+            setFloatingNotes([]);
         }
     }, [isOpen]);
+
+    useEffect(() => {
+        return () => {
+            if (keyTimer.current) window.clearTimeout(keyTimer.current);
+        };
+    }, []);
+
+    const handleKeyPlay = (index: number) => {
+        playKey(KEYS[index].freq);
+        setActiveKey(index);
+        if (keyTimer.current) window.clearTimeout(keyTimer.current);
+        keyTimer.current = window.setTimeout(() => setActiveKey(null), 220);
+
+        const id = noteId.current++;
+        setFloatingNotes((prev) => [...prev, { id, keyIndex: index, symbol: KEYS[index].note }]);
+        window.setTimeout(() => {
+            setFloatingNotes((prev) => prev.filter((note) => note.id !== id));
+        }, 1200);
+    };
 
     if (!isOpen) return null;
 
@@ -75,7 +134,7 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
             loginFormData.append('username', formData.identifier.trim()); // Backend uses 'username' field for both username and email
             loginFormData.append('password', formData.password);
 
-            const response = await fetch(`${apiBaseUrl}/token`, {
+            const response = await fetch(`${apiBaseUrl}/auth/token`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
@@ -90,7 +149,6 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
             }
 
             const tokenData = await response.json();
-            console.log('[LoginModal] Login response:', tokenData);
 
             // Store token in localStorage
             localStorage.setItem('access_token', tokenData.access_token);
@@ -98,7 +156,7 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
             // Fetch user details using the token
             try {
                 // First, get the current user info
-                const userResponse = await fetch(`${apiBaseUrl}/users/me`, {
+                const userResponse = await fetch(`${apiBaseUrl}/auth/users/me`, {
                     method: 'GET',
                     headers: {
                         'Authorization': `Bearer ${tokenData.access_token}`,
@@ -109,7 +167,6 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
 
                 if (userResponse.ok) {
                     const userData = await userResponse.json();
-                    console.log('[LoginModal] User data from /users/me:', userData);
 
                     // Store complete user data
                     const userDataToStore = {
@@ -120,7 +177,6 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
                         avatar_url: userData.avatar_url
                     };
 
-                    console.log('[LoginModal] Storing user data:', userDataToStore);
                     localStorage.setItem('user_data', JSON.stringify(userDataToStore));
 
                     // Call success callback with complete data
@@ -163,10 +219,31 @@ export const LoginModal = ({ isOpen, onClose, onLoginSuccess, onSignUpContinue, 
                 </button>
 
                 <div className="login-modal-content">
-                    {/* Header */}
                     <div className="login-modal-header">
-                        <h2 className="login-modal-title">Welcome Back</h2>
-                        <p className="login-modal-subtitle">Sign in to continue to HanyaMusic</p>
+                        <p className="login-kicker">HanyaMusic</p>
+                        <h2 className="login-modal-title">Welcome back</h2>
+                        <p className="login-modal-subtitle">{notice || "Sign in, or tap the keys while you do."}</p>
+                    </div>
+
+                    <div className="login-keys" role="group" aria-label="Playable keys">
+                        {KEYS.map((key, index) => (
+                            <button
+                                key={`${key.label}-${key.freq}`}
+                                type="button"
+                                className={`login-key ${activeKey === index ? "is-on" : ""}`}
+                                onClick={() => handleKeyPlay(index)}
+                                aria-label={`Play ${key.label}`}
+                            >
+                                <span className="login-key-label">{key.label}</span>
+                                {floatingNotes
+                                    .filter((note) => note.keyIndex === index)
+                                    .map((note) => (
+                                        <span key={note.id} className="login-note" aria-hidden="true">
+                                            {note.symbol}
+                                        </span>
+                                    ))}
+                            </button>
+                        ))}
                     </div>
 
                     {error && (

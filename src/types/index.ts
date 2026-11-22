@@ -12,8 +12,10 @@ export interface Song {
 }
 
 export interface VideoStreamResponse {
+  music_video: boolean;
   video_url: string;
   audio_url: string;
+  stream_url?: string;
   title?: string;
   duration?: number;
   thumbnail_url?: string;
