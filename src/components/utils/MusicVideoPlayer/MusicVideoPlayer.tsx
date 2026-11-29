@@ -6,6 +6,22 @@ import "./styles/MusicVideoPlayer.css";
 
 const isHlsUrl = (src: string) => /hls_playlist|\.m3u8(?:$|\?)/i.test(src);
 
+// googlevideo answers the playlist request, then omits Access-Control-Allow-Origin.
+// hls.js uses XHR, so the browser discards that 200. On localhost the dev server
+// fetches the playlist and segments, and the page only talks to itself.
+const proxiedHlsUrl = (src: string) => {
+  if (typeof window === "undefined") return src;
+  const pageHost = window.location.hostname;
+  if (pageHost !== "localhost" && pageHost !== "127.0.0.1") return src;
+  try {
+    const host = new URL(src).hostname.toLowerCase();
+    if (host !== "googlevideo.com" && !host.endsWith(".googlevideo.com")) return src;
+  } catch {
+    return src;
+  }
+  return `/yt-hls-proxy?url=${encodeURIComponent(src)}`;
+};
+
 type Props = {
   isOpen: boolean;
   isLoading: boolean;
@@ -78,15 +94,21 @@ export function MusicVideoPlayer({
       video.removeAttribute("src");
     }
 
+    let networkRetries = 0;
     const hls = new Hls({
       capLevelToPlayerSize: true,
       maxBufferLength: 12,
       backBufferLength: 30,
+      xhrSetup: (xhr, url) => {
+        const proxied = proxiedHlsUrl(url);
+        if (proxied !== url) xhr.open("GET", proxied, true);
+      },
     });
     hls.on(Hls.Events.ERROR, (_event, data) => {
       console.error("Music video stream error", data.type, data.details, data.fatal);
       if (!data.fatal) return;
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+        networkRetries += 1;
         hls.startLoad();
         return;
       }
