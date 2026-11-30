@@ -932,14 +932,21 @@ export default function App() {
     let seekLocked = false;
     let unlockTimer = 0;
 
+    const covers = (time: number) => {
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) - 0.25 <= time && video.buffered.end(i) >= time) return true;
+      }
+      return false;
+    };
+
     const snapToAudio = () => {
-      if (video.readyState < 1) return;
+      if (video.readyState < 2 || video.seeking || !covers(audio.currentTime)) return;
       seekLocked = true;
       video.playbackRate = 1;
       window.clearTimeout(unlockTimer);
       unlockTimer = window.setTimeout(() => {
         seekLocked = false;
-      }, 700);
+      }, 900);
       try {
         video.currentTime = audio.currentTime;
       } catch {
@@ -956,22 +963,32 @@ export default function App() {
         return;
       }
 
+      const ahead = (() => {
+        const time = video.currentTime || 0;
+        for (let i = 0; i < video.buffered.length; i++) {
+          if (video.buffered.start(i) - 0.15 <= time && video.buffered.end(i) >= time) {
+            return video.buffered.end(i) - time;
+          }
+        }
+        return 0;
+      })();
+
+      if (video.readyState < 3 || ahead < 0.45) return;
+
       if (video.paused && !video.ended) {
         const playPromise = video.play();
         if (playPromise !== undefined) playPromise.catch(() => undefined);
       }
 
-      if (video.readyState < 2) return;
-
       const drift = video.currentTime - audio.currentTime;
       const gap = Math.abs(drift);
-      if (gap > 0.12) {
+      if (gap > 0.6) {
         snapToAudio();
         return;
       }
 
-      if (gap > 0.04) {
-        video.playbackRate = drift > 0 ? 0.96 : 1.04;
+      if (gap > 0.12) {
+        video.playbackRate = drift > 0 ? 0.98 : 1.02;
       } else if (video.playbackRate !== 1) {
         video.playbackRate = 1;
       }
@@ -1012,15 +1029,26 @@ export default function App() {
   // Start playback once the music video media is buffered.
   useEffect(() => {
     if (!mvHasVideo || !isLoadingMv) return;
-    if (usesProxyStream ? !isMvVideoReady : !isMvAudioReady) return;
+    if (!(usesProxyStream ? isMvVideoReady : isMvAudioReady && isMvVideoReady)) return;
 
     const media = playbackRef.current;
     const video = mvVideoRef.current;
-    if (usesSplitStreams && media && video) {
-      try {
-        video.currentTime = media.currentTime;
-      } catch {
-        // The picture stream may still be buffering.
+    if (usesSplitStreams && media && video && !video.seeking) {
+      const target = media.currentTime;
+      const gap = Math.abs((video.currentTime || 0) - target);
+      let covered = false;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) - 0.25 <= target && video.buffered.end(i) >= target) {
+          covered = true;
+          break;
+        }
+      }
+      if (gap > 0.45 && covered) {
+        try {
+          video.currentTime = target;
+        } catch {
+          // The picture stream may still be buffering.
+        }
       }
     }
 
@@ -1418,6 +1446,11 @@ export default function App() {
         isMobileView={isMobileView}
         playerHeight={musicPlayerHeight}
         videoMuted={!usesProxyStream}
+        getStartTime={() => {
+          const audioTime = mvAudioRef.current?.currentTime;
+          if (Number.isFinite(audioTime) && (audioTime as number) > 0.25) return audioTime as number;
+          return resumeTimeRef.current || 0;
+        }}
         onClose={closeMusicVideo}
         onReady={() => setIsMvVideoReady(true)}
         onEnded={usesProxyStream ? finishMusicVideo : undefined}
@@ -1431,16 +1464,6 @@ export default function App() {
           if (usesProxyStream) {
             video.currentTime = resumeTimeRef.current || 0;
             setDuration(video.duration || 0);
-            return;
-          }
-          const audioTime = mvAudioRef.current?.currentTime;
-          const target = Number.isFinite(audioTime) && (audioTime as number) > 0
-            ? audioTime as number
-            : resumeTimeRef.current || 0;
-          try {
-            video.currentTime = target;
-          } catch {
-            // The picture stream may still be buffering.
           }
         }}
       />

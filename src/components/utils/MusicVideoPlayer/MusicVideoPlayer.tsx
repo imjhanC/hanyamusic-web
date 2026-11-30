@@ -6,6 +6,29 @@ import "./styles/MusicVideoPlayer.css";
 
 const isHlsUrl = (src: string) => /hls_playlist|\.m3u8(?:$|\?)/i.test(src);
 
+const bufferedAhead = (video: HTMLVideoElement) => {
+  const time = video.currentTime || 0;
+  for (let i = 0; i < video.buffered.length; i++) {
+    const start = video.buffered.start(i);
+    const end = video.buffered.end(i);
+    if (start - 0.15 <= time && end >= time) return end - time;
+  }
+  return 0;
+};
+
+const hasPlayableBuffer = (video: HTMLVideoElement) => {
+  if (video.readyState < 3) return false;
+  const ahead = bufferedAhead(video);
+  // A normal stream reports a buffered range, so wait until a short stretch is in hand.
+  if (ahead > 0 || video.buffered.length > 0) {
+    const remaining = Number.isFinite(video.duration) ? Math.max(0, video.duration - video.currentTime) : 1.5;
+    return ahead >= Math.min(1.5, Math.max(0.3, remaining));
+  }
+  // Some full video files say they can play while leaving buffered empty.
+  // Waiting on that range keeps the preparing screen up forever.
+  return video.readyState >= 4 && video.videoWidth > 0;
+};
+
 // googlevideo answers the playlist request, then omits Access-Control-Allow-Origin.
 // hls.js uses XHR, so the browser discards that 200. On localhost the dev server
 // fetches the playlist and segments, and the page only talks to itself.
@@ -32,6 +55,7 @@ type Props = {
   isMobileView: boolean;
   playerHeight: number;
   videoMuted?: boolean;
+  getStartTime?: () => number;
   onClose: () => void;
   onReady?: () => void;
   onEnded?: () => void;
@@ -49,6 +73,7 @@ export function MusicVideoPlayer({
   isMobileView,
   playerHeight,
   videoMuted = true,
+  getStartTime,
   onClose,
   onReady,
   onEnded,
@@ -81,6 +106,14 @@ export function MusicVideoPlayer({
     ? (isMobileView && stream.stream_url ? stream.stream_url : stream.video_url)
     : "";
   const playHlsWithLibrary = Boolean(videoSrc && isHlsUrl(videoSrc) && Hls.isSupported());
+  const getStartTimeRef = React.useRef(getStartTime);
+  getStartTimeRef.current = getStartTime;
+
+  const reportReady = () => {
+    const video = videoRef.current;
+    if (!video || !hasPlayableBuffer(video)) return;
+    onReady?.();
+  };
 
   useEffect(() => {
     setArtFailed(false);
@@ -95,10 +128,17 @@ export function MusicVideoPlayer({
     }
 
     let networkRetries = 0;
+    const startAt = Math.max(0, getStartTimeRef.current?.() ?? 0);
     const hls = new Hls({
+      startPosition: startAt,
+      startLevel: 0,
+      testBandwidth: false,
       capLevelToPlayerSize: true,
-      maxBufferLength: 12,
+      startFragPrefetch: true,
+      maxBufferLength: 24,
+      maxMaxBufferLength: 60,
       backBufferLength: 30,
+      maxBufferHole: 0.3,
       xhrSetup: (xhr, url) => {
         const proxied = proxiedHlsUrl(url);
         if (proxied !== url) xhr.open("GET", proxied, true);
@@ -245,7 +285,10 @@ export function MusicVideoPlayer({
                   }
                   onVideoMetadata?.();
                 }}
-                onCanPlay={onReady}
+                onLoadedData={reportReady}
+                onCanPlay={reportReady}
+                onCanPlayThrough={reportReady}
+                onProgress={reportReady}
                 onEnded={onEnded}
                 onError={onPlaybackError}
               />

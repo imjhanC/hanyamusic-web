@@ -111,11 +111,14 @@
 .music-video-body {
   position: relative;
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: #121212;
+  overflow: hidden;
+  background: #000000;
 }
 
 .music-video-artwork {
@@ -143,11 +146,16 @@
 }
 
 .music-video-element {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   border-radius: 0;
   background: #000;
   object-fit: contain;
+  object-position: center;
 }
 
 .music-video-loading-overlay {
@@ -170,7 +178,6 @@
 
 .music-video-element.hidden {
   opacity: 0;
-  position: absolute;
   pointer-events: none;
 }
 
