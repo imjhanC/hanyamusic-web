@@ -2458,6 +2458,16 @@ body {
   grid-template-columns: 36px 56px minmax(0, 1fr) 72px 36px 88px;
 }
 
+.search-song-list-header.genre-only,
+.search-song-row.genre-only {
+  grid-template-columns: 36px 56px minmax(0, 1fr);
+}
+
+.search-song-list-header.genre-only.has-like,
+.search-song-row.genre-only.has-like {
+  grid-template-columns: 36px 56px minmax(0, 1fr) 36px;
+}
+
 .search-song-header-title {
   grid-column: 3;
 }

@@ -1,3 +1,15 @@
+export interface SongFeatures {
+  energy?: number;
+  danceability?: number;
+  valence?: number;
+  tempo?: number;
+  acousticness?: number;
+  instrumentalness?: number;
+  speechiness?: number;
+  liveness?: number;
+  loudness?: number;
+}
+
 export interface Song {
   videoId: string;
   title: string;
@@ -9,6 +21,10 @@ export interface Song {
   format?: string;
   quality?: string;
   preview_url?: string;
+  album?: string;
+  genres?: string[];
+  description?: string;
+  features?: SongFeatures;
 }
 
 export interface VideoStreamResponse {

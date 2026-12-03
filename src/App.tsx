@@ -20,6 +20,93 @@ import "react-easy-crop/react-easy-crop.css";
 // Base URL is now fetched dynamically, fallback kept for resilience
 const FALLBACK_API_URL = "https://instinctually-monosodium-shawnda.ngrok-free.app";
 
+const API_HEADERS = {
+  Accept: "application/json",
+  "ngrok-skip-browser-warning": "true",
+  "User-Agent": "HanyaMusic/1.0",
+};
+
+const FEATURE_KEYS = ["energy", "danceability", "valence", "tempo", "acousticness", "instrumentalness", "speechiness", "liveness", "loudness"] as const;
+
+const normalizeSongText = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/\((?:official|audio|video|lyrics|lyric|visualizer)[^)]*\)/gi, " ")
+    .replace(/\b(?:official|audio|video|lyrics|lyric|visualizer|hd|4k)\b/gi, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const readSongDetails = (data: Record<string, unknown>): Partial<Song> => {
+  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+  const genres = Array.isArray(data.genres)
+    ? data.genres.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : undefined;
+  const rawFeatures = data.features;
+  const features: Song["features"] = {};
+  if (rawFeatures && typeof rawFeatures === "object") {
+    for (const key of FEATURE_KEYS) {
+      const value = (rawFeatures as Record<string, unknown>)[key];
+      if (typeof value === "number" && Number.isFinite(value)) features[key] = value;
+    }
+  }
+  const details: Partial<Song> = {};
+  const album = text(data.album);
+  const description = text(data.description);
+  const format = text(data.format);
+  const quality = text(data.quality);
+  if (album) details.album = album;
+  if (description) details.description = description;
+  if (format) details.format = format;
+  if (quality) details.quality = quality;
+  if (genres?.length) details.genres = genres;
+  if (Object.keys(features).length) details.features = features;
+  return details;
+};
+
+const hasSongDetails = (song: Partial<Song>) =>
+  Boolean(song.album || song.genres?.length || song.description || song.features);
+
+const sameSongRecord = (row: Record<string, unknown>, song: Song) => {
+  const rowTitle = normalizeSongText(typeof row.title === "string" ? row.title : "");
+  const songTitle = normalizeSongText(song.title);
+  if (!rowTitle || !songTitle) return false;
+  const titleMatches = rowTitle === songTitle || rowTitle.includes(songTitle) || songTitle.includes(rowTitle);
+  if (!titleMatches) return false;
+  const rowArtist = normalizeSongText(typeof row.artist === "string" ? row.artist : "");
+  const songArtist = normalizeSongText(song.uploader || "");
+  if (!rowArtist || !songArtist) return true;
+  return rowArtist.includes(songArtist) || songArtist.includes(rowArtist) || rowTitle.includes(songArtist) || songTitle.includes(rowArtist);
+};
+
+const fetchGenreSongDetails = async (apiBaseUrl: string, song: Song): Promise<Partial<Song> | null> => {
+  const query = song.title.trim();
+  if (query.length < 2) return null;
+  const response = await fetch(`${apiBaseUrl.replace(/\/$/, "")}/genre/song?q=${encodeURIComponent(query)}&limit=8`, {
+    method: "GET",
+    headers: API_HEADERS,
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (!Array.isArray(data)) return null;
+  const rows = data.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object");
+  const chosen = rows.find((row) => row.videoId === song.videoId) || rows.find((row) => sameSongRecord(row, song));
+  if (!chosen) return null;
+  const details = readSongDetails(chosen);
+  return hasSongDetails(details) ? details : null;
+};
+
+const fetchStreamDetails = async (apiBaseUrl: string, videoId: string): Promise<Partial<Song> | null> => {
+  const response = await fetch(`${apiBaseUrl.replace(/\/$/, "")}/stream/${videoId}`, {
+    method: "GET",
+    headers: API_HEADERS,
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (!data || typeof data !== "object") return null;
+  const details = readSongDetails(data as Record<string, unknown>);
+  return hasSongDetails(details) ? details : null;
+};
+
 export default function App() {
   const [apiBaseUrl, setApiBaseUrl] = useState<string>("");
 
@@ -64,12 +151,14 @@ export default function App() {
     display_name?: string;
     avatar_url?: string;
   } | null>(null);
+  const [genreName, setGenreName] = useState<string | null>(null);
   const [playlist, setPlaylist] = useState<Song[]>([]);
   const [currentSongIndex, setCurrentSongIndex] = useState<number>(-1);
   const [resetHomeCounter, setResetHomeCounter] = useState(0);
   const [artistQueue, setArtistQueue] = useState<{ artistName: string, albumName: string, songs: any[], currentIndex: number } | null>(null);
   const isPlayingFromArtistRef = useRef(false);
   const chartPlayIdRef = useRef(0);
+  const songInfoRequestRef = useRef(0);
 
   const searchDebounceTimer = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -236,6 +325,8 @@ export default function App() {
     setShowLyrics(false);
     if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
 
+    setGenreName(null);
+
     if (tab === "Home") {
       setSearchResults([]);
       setSearchQuery("");
@@ -251,6 +342,8 @@ export default function App() {
   const handleSearchWithValue = useCallback(async (searchValue: string) => {
     setShowLyrics(false);
     if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
+
+    setGenreName(null);
 
     if (!apiBaseUrl || !searchValue || searchValue.length < 2) {
       setSearchResults([]);
@@ -322,6 +415,7 @@ export default function App() {
     }
 
     if (!value.trim()) {
+      setGenreName(null);
       setSearchResults([]);
       setActiveTab("Home");
       setIsDebouncing(false);
@@ -339,8 +433,23 @@ export default function App() {
     }, 2000);
   };
 
+  const clearGenre = useCallback(() => {
+    setGenreName(null);
+  }, []);
+
+  const handleOpenGenre = useCallback((genre: string) => {
+    const name = genre.trim();
+    if (!name) return;
+
+    setShowLyrics(false);
+    if (isMusicVideoActiveRef.current) closeMusicVideoRef.current();
+    setActiveTab("Home");
+    setGenreName(name);
+  }, []);
+
   const handleClearSearch = () => {
     console.log('User cleared search');
+    clearGenre();
     setSearchQuery("");
     currentSearchValueRef.current = "";
     setSearchResults([]);
@@ -375,6 +484,8 @@ export default function App() {
 
   const handlePlaySong = useCallback(async (song: Song, skipOnError: boolean = false, keepMusicVideo: boolean = false) => {
     if (!apiBaseUrl) return;
+    const requestId = ++songInfoRequestRef.current;
+    const detailsPromise = fetchGenreSongDetails(apiBaseUrl, song).catch(() => null);
     const shouldPlayWithMusicVideo = keepMusicVideo || isMusicVideoActiveRef.current;
 
     if (shouldPlayWithMusicVideo) {
@@ -415,16 +526,41 @@ export default function App() {
 
         const streamData = await response.json();
         console.log('Stream data:', streamData);
+        const details = streamData && typeof streamData === "object"
+          ? readSongDetails(streamData as Record<string, unknown>)
+          : {};
 
         resolvedSong = {
           ...song,
-          stream_url: streamData.stream_url,
-          format: streamData.format,
-          quality: streamData.quality
+          ...details,
+          stream_url: typeof streamData.stream_url === "string" ? streamData.stream_url : song.stream_url,
         };
       }
 
       setCurrentSong(resolvedSong);
+      if (!hasSongDetails(resolvedSong)) {
+        void (async () => {
+          const apply = (details: Partial<Song> | null) => {
+            if (!details || !hasSongDetails(details) || requestId !== songInfoRequestRef.current) return false;
+            setCurrentSong((prev) => {
+              if (!prev || prev.videoId !== song.videoId) return prev;
+              return { ...prev, ...details, stream_url: prev.stream_url };
+            });
+            return true;
+          };
+
+          if (apply(await detailsPromise)) return;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            if (requestId !== songInfoRequestRef.current) return;
+            const [fromSongs, fromStream] = await Promise.all([
+              fetchGenreSongDetails(apiBaseUrl, song).catch(() => null),
+              fetchStreamDetails(apiBaseUrl, song.videoId).catch(() => null),
+            ]);
+            if (apply(fromSongs) || apply(fromStream)) return;
+          }
+        })();
+      }
       if (!shouldPlayWithMusicVideo) {
         setIsPlaying(true);
         if (audioRef.current) audioRef.current.currentTime = 0;
@@ -434,7 +570,7 @@ export default function App() {
       setShowMusicPlayer(true);
 
       if (shouldPlayWithMusicVideo) {
-        const requestId = ++mvRequestRef.current;
+        const mvRequestId = ++mvRequestRef.current;
         try {
           const mvData = await lookupMusicVideo(
             apiBaseUrl,
@@ -442,7 +578,7 @@ export default function App() {
             resolvedSong.uploader,
             isMobileViewRef.current,
           );
-          if (requestId !== mvRequestRef.current) return;
+          if (mvRequestId !== mvRequestRef.current) return;
 
           if (!mvData.music_video) {
             mvUsesVideoRef.current = false;
@@ -458,7 +594,7 @@ export default function App() {
             setMvStream(mvData);
           }
         } catch (mvError: unknown) {
-          if (requestId !== mvRequestRef.current) return;
+          if (mvRequestId !== mvRequestRef.current) return;
           console.error("MV error:", mvError);
           const msg = mvError instanceof Error ? mvError.message : "Failed to load music video.";
           setMvError(msg);
@@ -921,8 +1057,10 @@ export default function App() {
   }, [artistQueue, playlist.length, playNextInArtistQueue, playNextSong]);
 
   // Keep the muted video on the separate audio clock.
-  // Small gaps are closed by nudging the picture speed. Larger gaps seek once,
-  // then wait, so the video is not restarted on every frame.
+  // After play starts the picture settles about 50ms ahead of the sound and stays
+  // there, which reads as the video being early. Ease that back with a short
+  // speed change. A gap past a quarter second is the wrong moment, so seek once
+  // and wait instead of restarting the picture on every tick.
   useEffect(() => {
     if (!usesSplitStreams) return;
     const audio = mvAudioRef.current;
@@ -932,26 +1070,38 @@ export default function App() {
     let seekLocked = false;
     let unlockTimer = 0;
 
-    const covers = (time: number) => {
-      for (let i = 0; i < video.buffered.length; i++) {
-        if (video.buffered.start(i) - 0.25 <= time && video.buffered.end(i) >= time) return true;
+    const canSeekTo = (time: number) => {
+      if (video.seekable.length === 0) return video.readyState >= 1;
+      for (let i = 0; i < video.seekable.length; i++) {
+        if (video.seekable.start(i) - 0.25 <= time && video.seekable.end(i) >= time - 0.05) return true;
       }
       return false;
     };
 
     const snapToAudio = () => {
-      if (video.readyState < 2 || video.seeking || !covers(audio.currentTime)) return;
+      if (video.seeking || seekLocked) return;
+      if (video.readyState < 1 || !canSeekTo(audio.currentTime)) return;
       seekLocked = true;
       video.playbackRate = 1;
       window.clearTimeout(unlockTimer);
       unlockTimer = window.setTimeout(() => {
         seekLocked = false;
-      }, 900);
+      }, 500);
       try {
         video.currentTime = audio.currentTime;
       } catch {
         seekLocked = false;
       }
+    };
+
+    const bufferedAhead = () => {
+      const time = video.currentTime || 0;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) - 0.15 <= time && video.buffered.end(i) >= time) {
+          return video.buffered.end(i) - time;
+        }
+      }
+      return 0;
     };
 
     const sync = () => {
@@ -963,32 +1113,24 @@ export default function App() {
         return;
       }
 
-      const ahead = (() => {
-        const time = video.currentTime || 0;
-        for (let i = 0; i < video.buffered.length; i++) {
-          if (video.buffered.start(i) - 0.15 <= time && video.buffered.end(i) >= time) {
-            return video.buffered.end(i) - time;
-          }
-        }
-        return 0;
-      })();
+      const drift = (video.currentTime || 0) - audio.currentTime;
+      const gap = Math.abs(drift);
+      if (gap > 0.25) {
+        if (!video.paused) video.pause();
+        snapToAudio();
+        return;
+      }
 
-      if (video.readyState < 3 || ahead < 0.45) return;
+      if (video.readyState < 3 || bufferedAhead() < 0.3) return;
 
       if (video.paused && !video.ended) {
         const playPromise = video.play();
         if (playPromise !== undefined) playPromise.catch(() => undefined);
       }
 
-      const drift = video.currentTime - audio.currentTime;
-      const gap = Math.abs(drift);
-      if (gap > 0.6) {
-        snapToAudio();
-        return;
-      }
-
-      if (gap > 0.12) {
-        video.playbackRate = drift > 0 ? 0.98 : 1.02;
+      if (gap > 0.02) {
+        const pull = Math.max(-0.05, Math.min(0.05, drift / 0.7));
+        video.playbackRate = 1 - pull;
       } else if (video.playbackRate !== 1) {
         video.playbackRate = 1;
       }
@@ -1010,7 +1152,7 @@ export default function App() {
     video.addEventListener("seeked", unlock);
     video.addEventListener("playing", sync);
 
-    const timer = window.setInterval(sync, 200);
+    const timer = window.setInterval(sync, 100);
     sync();
 
     return () => {
@@ -1036,18 +1178,11 @@ export default function App() {
     if (usesSplitStreams && media && video && !video.seeking) {
       const target = media.currentTime;
       const gap = Math.abs((video.currentTime || 0) - target);
-      let covered = false;
-      for (let i = 0; i < video.buffered.length; i++) {
-        if (video.buffered.start(i) - 0.25 <= target && video.buffered.end(i) >= target) {
-          covered = true;
-          break;
-        }
-      }
-      if (gap > 0.45 && covered) {
+      if (gap > 0.2) {
         try {
           video.currentTime = target;
         } catch {
-          // The picture stream may still be buffering.
+          // The picture stream may still be opening.
         }
       }
     }
@@ -1086,6 +1221,15 @@ export default function App() {
     const v = mvVideoRef.current;
     if (!v) return;
     if (isPlaying) {
+      const audio = mvAudioRef.current;
+      if (audio && !v.seeking && Math.abs((v.currentTime || 0) - audio.currentTime) > 0.25 && v.readyState >= 1) {
+        try {
+          v.currentTime = audio.currentTime;
+        } catch {
+          // The sync loop retries once the picture can move.
+        }
+      }
+      if (v.seeking) return;
       const p = v.play();
       if (p !== undefined) p.catch(() => undefined);
     } else {
@@ -1385,6 +1529,8 @@ export default function App() {
           onSetArtistQueue={handleSetArtistQueue}
           artistQueue={artistQueue}
           isLoggedIn={isLoggedIn}
+          genreName={genreName}
+          onClearGenre={clearGenre}
         />
       </div>
 
@@ -1421,6 +1567,7 @@ export default function App() {
         onToggleMenu={handleToggleMenu}
         menuActive={showLyrics}
         onToggleMic={handleToggleMic}
+        onGenreClick={handleOpenGenre}
       />
 
       <LyricsPage
@@ -1445,6 +1592,7 @@ export default function App() {
         isSidebarCollapsed={isSidebarCollapsed}
         isMobileView={isMobileView}
         playerHeight={musicPlayerHeight}
+        apiBaseUrl={apiBaseUrl}
         videoMuted={!usesProxyStream}
         getStartTime={() => {
           const audioTime = mvAudioRef.current?.currentTime;

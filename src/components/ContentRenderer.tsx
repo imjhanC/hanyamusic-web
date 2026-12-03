@@ -8,6 +8,7 @@ import { SongListItem } from "./SongListItem";
 import { MarqueeText } from "./MarqueeText";
 import { LikeButton } from "./Playlist/likedSongs";
 import { Playlist } from "./Playlist/Playlist";
+import { GenrePage } from "./Genre Page/genrePage";
 import type { Song, TopArtist, TopSong, RelatedArtist } from "../types";
 
 interface ContentRendererProps {
@@ -36,6 +37,8 @@ interface ContentRendererProps {
   onSetArtistQueue?: (artistName: string, albumName: string, songs: any[], currentIndex: number) => void;
   artistQueue?: { artistName: string, albumName: string, songs: any[], currentIndex: number } | null;
   isLoggedIn: boolean;
+  genreName?: string | null;
+  onClearGenre?: () => void;
 }
 
 export const ContentRenderer = React.memo(({
@@ -61,7 +64,9 @@ export const ContentRenderer = React.memo(({
   resetHomeCounter,
   onSetArtistQueue,
   artistQueue,
-  isLoggedIn
+  isLoggedIn,
+  genreName = null,
+  onClearGenre
 }: ContentRendererProps) => {
   const [currentView, setCurrentView] = useState<'home' | 'artists' | 'globalSongs' | 'countrySongs' | 'artistDetail'>('home');
   const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
@@ -352,6 +357,22 @@ export const ContentRenderer = React.memo(({
           <p className="loading-subtext">Fetching the latest hits</p>
         </div>
       </div>
+    );
+  }
+
+  if (genreName) {
+    return (
+      <GenrePage
+        genre={genreName}
+        apiBaseUrl={apiBaseUrl}
+        currentSong={currentSong}
+        isLoggedIn={isLoggedIn}
+        onClose={() => onClearGenre?.()}
+        onPlaySong={(song, songs, index) => {
+          onSetPlaylist?.(songs, index);
+          onPlaySong(song);
+        }}
+      />
     );
   }
 

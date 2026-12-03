@@ -30,19 +30,25 @@ const hasPlayableBuffer = (video: HTMLVideoElement) => {
 };
 
 // googlevideo answers the playlist request, then omits Access-Control-Allow-Origin.
-// hls.js uses XHR, so the browser discards that 200. On localhost the dev server
-// fetches the playlist and segments, and the page only talks to itself.
-const proxiedHlsUrl = (src: string) => {
+// hls.js uses XHR, so the browser discards that 200. The signed URL is also locked
+// to the API server's address. Locally the dev server fetches it. On the live site
+// the API server fetches it and the page only talks to that server.
+const proxiedHlsUrl = (src: string, apiBaseUrl: string) => {
   if (typeof window === "undefined") return src;
-  const pageHost = window.location.hostname;
-  if (pageHost !== "localhost" && pageHost !== "127.0.0.1") return src;
   try {
     const host = new URL(src).hostname.toLowerCase();
     if (host !== "googlevideo.com" && !host.endsWith(".googlevideo.com")) return src;
   } catch {
     return src;
   }
-  return `/yt-hls-proxy?url=${encodeURIComponent(src)}`;
+  const encoded = encodeURIComponent(src);
+  const pageHost = window.location.hostname;
+  if (pageHost === "localhost" || pageHost === "127.0.0.1") {
+    return `/yt-hls-proxy?url=${encoded}`;
+  }
+  const base = apiBaseUrl.replace(/\/$/, "");
+  if (!base) return src;
+  return `${base}/yt-hls-proxy?url=${encoded}`;
 };
 
 type Props = {
@@ -54,6 +60,7 @@ type Props = {
   isSidebarCollapsed: boolean;
   isMobileView: boolean;
   playerHeight: number;
+  apiBaseUrl?: string;
   videoMuted?: boolean;
   getStartTime?: () => number;
   onClose: () => void;
@@ -72,6 +79,7 @@ export function MusicVideoPlayer({
   isSidebarCollapsed,
   isMobileView,
   playerHeight,
+  apiBaseUrl = "",
   videoMuted = true,
   getStartTime,
   onClose,
@@ -108,6 +116,8 @@ export function MusicVideoPlayer({
   const playHlsWithLibrary = Boolean(videoSrc && isHlsUrl(videoSrc) && Hls.isSupported());
   const getStartTimeRef = React.useRef(getStartTime);
   getStartTimeRef.current = getStartTime;
+  const apiBaseRef = React.useRef(apiBaseUrl);
+  apiBaseRef.current = apiBaseUrl;
 
   const reportReady = () => {
     const video = videoRef.current;
@@ -140,7 +150,7 @@ export function MusicVideoPlayer({
       backBufferLength: 30,
       maxBufferHole: 0.3,
       xhrSetup: (xhr, url) => {
-        const proxied = proxiedHlsUrl(url);
+        const proxied = proxiedHlsUrl(url, apiBaseRef.current || "");
         if (proxied !== url) xhr.open("GET", proxied, true);
       },
     });
